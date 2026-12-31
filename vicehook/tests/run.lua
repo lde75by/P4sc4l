@@ -1,12 +1,11 @@
 package.path="vicehook/scripts/p4sc4l/?.lua;"..package.path
 local Core=require("core")
-local c={minFee=10000,maxFee=15000,minPreparationGameMinutes=30,maxPreparationGameMinutes=60,
+local c={fee=10000,minPreparationGameMinutes=30,maxPreparationGameMinutes=60,
     minDelayRealSeconds=120,maxDelayRealSeconds=300,cooldownGameMinutes=300,
     minPreparationRealSeconds=60,targetRadius=40,
-    riskFees={Payday={min=10000,max=11500},HighEndJeweler={min=11501,max=13500},Bank={min=13501,max=15000}},
     unlockMode="Immediate",dialogueLanguage="en",previewBalance=50000,
     locations={{id="one",name="Demo bank",category="Bank",x=10,y=20},{id="two",name="Demo jeweler",category="HighEndJeweler",x=200,y=200},{id="three",name="Demo payday",category="Payday",x=400,y=400}}}
-local d={greeting="Where?",quote="{fee} via {currency}",accepted="Accepted",ready="I hacked the comms network. it should take some time until they figure it out",busy="Busy",cooldown="Cooldown",insufficientFunds="Insufficient",declined="Declined"}
+local d={greeting="Where?",quote="{fee} via {currency}",accepted="Accepted",ready="I hacked the comms network. it should take some time until they figure it out",busy="Busy",cooldown="Cooldown",insufficientFunds="Insufficient",declined="Declined",unsupportedTarget="seriously ? don´t waste your time. I sure won´t waste mine. thats not worth the hassle"}
 local function eq(a,b) assert(a==b,tostring(a).." ~= "..tostring(b)) end
 local function new(rng,s) return Core.new(c,s,function() end,rng) end
 local function buy(f) assert(f:offer("Bank","one")); assert(f:accept()) end
@@ -14,7 +13,7 @@ local tests={}
 tests["ranges and category filtering"]=function()
     local f=new(function(a,b)return b end)
     eq(#f:locations("Bank"),1); eq(f:offer("Bank","two"),nil)
-    eq(f:offer("Bank","one").fee,15000); assert(f:accept())
+    eq(f:offer("Bank","one").fee,10000); assert(f:accept())
     eq(f.s.delay,300); eq(f.s.remaining,60)
 end
 tests["decline and insufficient funds"]=function()
@@ -24,7 +23,7 @@ tests["decline and insufficient funds"]=function()
 end
 tests["single-use and two separate clocks"]=function()
     local f=new(math.min); buy(f)
-    eq(f.s.balance,36499); assert(not f:offer("Bank","one")); f:decline()
+    eq(f.s.balance,40000); assert(not f:offer("Bank","one")); f:decline()
     f:advance(29,1000); eq(f.s.phase,"preparing")
     eq(f:advance(1,0),"ready"); eq(f.s.phase,"armed")
     f:advance(999,999); eq(f.s.phase,"armed")
@@ -127,7 +126,16 @@ local function phoneTest(custom,hasLogo,scenario)
     if scenario~="stale" then point={x=10,y=20} end
     if scenario=="readFailure" then badCoords=true end
     if scenario=="noWaypoint" then point=nil end
+    if scenario=="jeweler" then point={x=200,y=200} end
+    if scenario=="unknownTarget" then point={x=1000,y=1000} end
     mapOpen=false; frame(); open()
+    if scenario=="jeweler" or scenario=="unknownTarget" then
+        assert(table.concat(drawn," "):find(d.unsupportedTarget,1,true))
+        assert(not table.concat(drawn," "):find("Accept preview",1,true))
+        press("ENTER") -- rejected waypoint does not charge or start a cooldown.
+        eq(stored,nil)
+        point={x=10,y=20}; press("ENTER")
+    end
     if scenario=="stale" or scenario=="readFailure" or scenario=="noWaypoint" then
         local expected=({stale="point 1.00, 2.00",readFailure="error",noWaypoint="none"})[scenario]
         assert(logs[#logs]:find("waypoint check: "..expected,1,true))
@@ -136,7 +144,9 @@ local function phoneTest(custom,hasLogo,scenario)
         badCoords=false; point={x=10,y=20}
         press("ENTER") -- successful retry reaches quote
     end
+    assert(table.concat(drawn," "):find("10,000 via BuckMe",1,true))
     press("ENTER") -- accept preview quote after returning from map
+    eq(stored.balance,40000)
     eq(stored.phase,"preparing")
     eq(stored.inbox,nil); eq(stored.cardPending,nil)
     -- First tick establishes a fresh baseline; a large game-clock jump must not
@@ -165,14 +175,21 @@ tests["Waypoint detected without map frames"]=function() phoneTest(false,true,"n
 tests["Unchanged waypoint is rejected"]=function() phoneTest(false,true,"stale") end
 tests["Native coordinate failure can be retried"]=function() phoneTest(false,true,"readFailure") end
 tests["No waypoint is rejected and retry works"]=function() phoneTest(false,true,"noWaypoint") end
-tests["Risk pricing follows target category"]=function()
-    local f=new(math.min)
-    for _,pair in ipairs({{"Payday","three",10000},{"HighEndJeweler","two",11501},{"Bank","one",13501}}) do
-        eq(f:offer(pair[1],pair[2]).fee,pair[3]);f:decline()
+tests["Flat fee and eligibility for bank and payday only"]=function()
+    for _,rng in ipairs({math.min,math.max}) do
+        local f=new(rng)
+        eq(#f:locations(),2);eq(#f:locations("HighEndJeweler"),0)
+        eq(f:offer("Payday","three").fee,10000)
+        local invalid,why=f:offer("HighEndJeweler","two")
+        eq(invalid,nil);eq(why,"unsupported");assert(not f:accept());eq(f.s.balance,50000)
+        eq(f:offer("Bank","one").fee,10000);f:decline()
+        eq(f:target(11,20).id,"one");eq(f:target(420,400).id,"three")
+        invalid,why=f:target(210,205);eq(invalid,nil);eq(why,"unsupported")
+        invalid,why=f:target(1000,1000);eq(invalid,nil);eq(why,"unknown")
     end
-    eq(f:target(11,20).id,"one");eq(f:target(210,205).id,"two");eq(f:target(420,400).id,"three")
-    eq(f:target(1000,1000),nil)
 end
+tests["Jeweler waypoint shows refusal, then allows a bank quote"]=function() phoneTest(false,true,"jeweler") end
+tests["Unknown waypoint shows refusal without payment"]=function() phoneTest(false,true,"unknownTarget") end
 tests["New job clears old completion and waits on both clocks"]=function()
     local f=new(math.min,{phase="available",balance=50000,inbox=true,unread=true,cardPending=true})
     buy(f);eq(f.s.inbox,nil);eq(f.s.unread,nil);eq(f.s.cardPending,nil)

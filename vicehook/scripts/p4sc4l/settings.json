@@ -1,6 +1,5 @@
 {
-  "minFee": 10000,
-  "maxFee": 15000,
+  "fee": 10000,
   "minPreparationGameMinutes": 30,
   "maxPreparationGameMinutes": 60,
   "minDelayRealSeconds": 120,
@@ -111,19 +110,5 @@
     }
   ],
   "minPreparationRealSeconds": 60,
-  "riskFees": {
-    "Payday": {
-      "min": 10000,
-      "max": 11500
-    },
-    "HighEndJeweler": {
-      "min": 11501,
-      "max": 13500
-    },
-    "Bank": {
-      "min": 13501,
-      "max": 15000
-    }
-  },
   "targetRadius": 40
 }

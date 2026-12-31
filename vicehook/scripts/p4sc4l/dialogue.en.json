@@ -6,5 +6,6 @@
   "busy": "I'm already working on a job for you.",
   "cooldown": "Too risky right now. Give me a few hours before we do this again.",
   "insufficientFunds": "You don't have enough cash.",
-  "declined": "Fine. Let me know if you change your mind."
+  "declined": "Fine. Let me know if you change your mind.",
+  "unsupportedTarget": "seriously ? don´t waste your time. I sure won´t waste mine. thats not worth the hassle"
 }

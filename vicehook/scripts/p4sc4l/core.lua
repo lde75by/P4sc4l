@@ -1,12 +1,14 @@
 -- Original, pure Lua gameplay simulation. Never accesses GTA state or native payments.
 local M = {}
-M.categories = {"Bank", "Payday", "HighEndJeweler"}
+M.categories = {"Bank", "Payday"}
+local supported = {Bank=true, Payday=true}
 
 local function whole(v) return type(v) == "number" and v % 1 == 0 end
 function M.validate(c)
     assert(type(c) == "table", "Missing configuration")
+    assert(whole(c.fee) and c.fee>0, "Invalid flat fee")
     for _, pair in ipairs({
-        {"minFee","maxFee"}, {"minPreparationGameMinutes","maxPreparationGameMinutes"},
+        {"minPreparationGameMinutes","maxPreparationGameMinutes"},
         {"minDelayRealSeconds","maxDelayRealSeconds"}
     }) do
         local a,b = c[pair[1]],c[pair[2]]
@@ -14,12 +16,6 @@ function M.validate(c)
     end
     assert(whole(c.minPreparationRealSeconds) and c.minPreparationRealSeconds>=60, "Minimum preparation: 60 gameplay seconds")
     assert(type(c.targetRadius)=="number" and c.targetRadius>0 and c.targetRadius<=100, "Invalid target radius")
-    local previous=c.minFee-1
-    for _,kind in ipairs({"Payday","HighEndJeweler","Bank"}) do
-        local band=c.riskFees and c.riskFees[kind]
-        assert(band and whole(band.min) and whole(band.max) and band.min>previous and band.max>=band.min and band.max<=c.maxFee, "Invalid or overlapping risk fees")
-        previous=band.max
-    end
     assert(whole(c.cooldownGameMinutes) and c.cooldownGameMinutes >= 300, "Minimum cooldown: 300")
     assert(whole(c.previewBalance) and c.previewBalance >= 0, "Invalid preview balance")
     assert(c.unlockMode == "Immediate" or c.unlockMode == "Mission", "Invalid unlock mode")
@@ -64,7 +60,8 @@ function M.new(c, saved, persist, rng)
     function self:locations(category)
         local result = {}
         for _,loc in ipairs(c.locations) do
-            if not category or loc.category == category then result[#result+1] = loc end
+            -- Retain unsupported businesses for map recognition, not offers or markers.
+            if supported[loc.category] and (not category or loc.category == category) then result[#result+1] = loc end
         end
         return result
     end
@@ -81,14 +78,17 @@ function M.new(c, saved, persist, rng)
         end
         if not best or dist>c.targetRadius then return nil,"unknown" end
         if second and second-dist<5 then return nil,"ambiguous" end
+        if not supported[best.category] then return nil,"unsupported" end
         return best
     end
     function self:offer(category, id)
+        -- A rejected selection cannot leave an older quote eligible for payment.
+        self.quote=nil
         if self.s.phase ~= "available" then return nil end
+        if not supported[category] then return nil,"unsupported" end
         for _,loc in ipairs(self:locations(category)) do
             if loc.id == id then
-                local band=c.riskFees[category]
-                self.quote = {location=id,fee=rng(band.min,band.max)}
+                self.quote = {location=id,fee=c.fee}
                 return self.quote
             end
         end

@@ -188,14 +188,16 @@ chooseLocation=function()
     local picked,why=service:target(point.x,point.y)
     if not picked then
         vh.log("P4sc4l: target lookup: "..tostring(why))
-        return mapPage(why=="ambiguous" and "Two targets are too close. Set a more precise waypoint." or
-            "No known business at that waypoint. Select a supported business on the map and retry.")
+        service:decline()
+        -- Unknown or unsupported targets never create a payment option.
+        return mapPage(why=="ambiguous" and "Two targets are too close. Set a more precise waypoint." or dialog.unsupportedTarget)
     end
     clearMarkers()
     local q=service:offer(picked.category,picked.id)
     if not q then return home() end
-    local labels={Payday="Payday",HighEndJeweler="Jeweler",Bank="Bank"}
-    local quote=dialog.quote:gsub("{fee}",tostring(q.fee)):gsub("{currency}","BuckMe")
+    local labels={Payday="Payday",Bank="Bank"}
+    local formattedFee=tostring(q.fee):reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,","")
+    local quote=dialog.quote:gsub("{fee}",formattedFee):gsub("{currency}","BuckMe")
     ui("quote",picked.name.." / "..labels[picked.category]..". "..quote.." Preview: no real debit.",{
         row("Accept preview",function()
             local ok=service:accept()
@@ -352,4 +354,4 @@ vh.on_unload(function()
     if titleLayer then vh.layer_free(titleLayer) end
     if attached then vh.phone_app_remove(APP) end
 end)
-vh.log("P4sc4l v0.5.1: phone screen preview; native waypoint flow; no real debit or alarm hook.")
+vh.log("P4sc4l v0.5.2: phone screen preview; native waypoint flow; no real debit or alarm hook.")

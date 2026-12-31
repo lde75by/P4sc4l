@@ -1,10 +1,12 @@
 # P4sc4l
 
-## ViceHook v0.5.1 integration preview
+## ViceHook v0.5.2 integration preview
 
-[Install the ViceHook Lua preview](vicehook/README.md) (no compiler required). Map-first selection, provisional fictional target catalogue, risk-based quotes, read-only BuckMe checking, delayed inbox and optional native logo. Fifteen offline Lua tests passed, including idle-frame and rendering-retry regression tests. Frame-time improvement requires in-game verification. Actual game money deduction and alarm modifications remain disabled; coordinate matching, native balance reads and the optional tile still need in-game validation. [Research and technical limitations](docs/VICEHOOK_RESEARCH.md).
+[Install the ViceHook Lua preview](vicehook/README.md) (no compiler required). Map-first selection, provisional fictional target catalogue, flat 10,000 BuckMe quotes for banks and paydays only, refusal of all other targets, read-only BuckMe checking, delayed inbox and optional native logo. Seventeen offline Lua tests passed, including idle-frame and rendering-retry regression tests. Frame-time improvement requires in-game verification. Actual game money deduction and alarm modifications remain disabled; coordinate matching, native balance reads and the optional tile still need in-game validation. [Research and technical limitations](docs/VICEHOOK_RESEARCH.md).
 
-## Original C# v0.1.0 prototype
+## Original C# v0.1.0 prototype (historical rules)
+
+The C# simulator is retained as the original prototype. Current gameplay rules are maintained in the ViceHook Lua version above.
 
 A standalone, original C# gameplay-mod **prototype** for a future GTA VI single-player integration. It is not a GTA VI mod binary and cannot be loaded into the game today. No Rockstar source, assets, native function addresses, game memory access, network access, or real-world security functionality are included.
 
