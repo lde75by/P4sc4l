@@ -1,6 +1,6 @@
-# P4sc4l v0.3 — ViceHook integration preview
+# P4sc4l v0.4 — ViceHook integration preview
 
-This is a direct ViceHook Lua mod for offline GTA VI story mode on the documented Xbox Series 1.0.2.1 build under a supported PC runtime layer. The v0.2 phone tile, full-screen alert dialogue and payment preview were verified by the user on VODKA Continued with ViceHook 0.38.1. The v0.3 phone layer and waypoint flow are implemented and offline-tested, but not yet verified in-game.
+This is a direct ViceHook Lua mod for offline GTA VI story mode on the documented Xbox Series 1.0.2.1 build under a supported PC runtime layer. The v0.2 phone tile, full-screen alert dialogue and payment preview were verified by the user on VODKA Continued with ViceHook 0.38.1. The user confirmed the v0.3 app renders in the phone screen on ViceHook 0.38.1. v0.4 adds the original P4 logo and an optional independent home-tile texture. Both logo paths are offline-tested, but not yet verified in-game.
 
 ## Install / update on Windows
 
@@ -14,9 +14,37 @@ This is a direct ViceHook Lua mod for offline GTA VI story mode on the documente
 
 Optional tester-supplied x/y/z fields in the settings location catalogue draw native map markers and require a waypoint within 100 game metres of a configured marker. The default locations have no actual game coordinates: selecting a waypoint tests the interaction but does not identify a real business. Native game save-slot integration is still pending; one mod-specific store is shared across the leads.
 
+## Logo on the phone home screen (optional native texture)
+
+The normal Lua update includes `logo.png` and displays it in the app header and in the title strip when the tile is focused. No archive mod is required for those two placements. For the actual home tile, ViceHook expects a game UI picture key rather than a PNG file. The optional [home-icon package](home-icon/) adds the original 128 × 128 logo under a private key, `66d55e93e992f9eb`, without intentionally replacing any stock icon.
+
+To enable the actual tile artwork:
+
+1. Close the game and use the compatible vicerpf and mod loader from your ViceHook installation (or [official vicerpf releases](https://github.com/0x000NULL/vicerpf/releases)). This requires the local game files; no modified game archive is distributed.
+2. Open PowerShell in the downloaded repository folder. Substitute your actual game directory and the **same mods directory where the working Lua script lives**. Set `$vicerpf` to the actual path of vicerpf.exe:
+
+   ```powershell
+   $vicerpf = "C:\path\to\vicerpf.exe"
+   $game = "D:\path\to\game"
+   $mods = "D:\path\to\launcher\mods"
+   $icon = (Resolve-Path .\vicehook\home-icon).Path
+   & $vicerpf mod init $icon --name p4sc4l-home-icon --game $game
+   & $vicerpf mod check $game $icon --mods $mods
+   ```
+
+3. **Continue only if check reports zero errors and identifies the texture as being added, not replaced.** A new-texture warning is expected. If no compatible 128 × 128 donor is available or the key exists already, stop and send the output. The game archive is large, so allow adequate disk space.
+4. Install with `& $vicerpf mod install $game $icon --mods $mods`. Check the output for successful installation and confirm the mod loader is active for this launcher.
+5. Set `"nativeHomeIcon": true` in the installed Lua mod's `settings.json`, start the game, and open the phone. This native texture install and display need in-game verification. If the tile is blank, set the flag back to false and reload the Lua mod. The app header still shows the artwork. To remove the archive package with the game closed, use `& $vicerpf mod uninstall $game p4sc4l-home-icon --mods $mods`.
+
+The stock placeholder remains the default until this archive step is completed; changing the shared default icon would affect other apps. See [ViceHook's phone API](https://projects.ethanaldrich.net/vicehook/wiki/lua-hud-and-phone.html) and [vicerpf's texture-store implementation](https://github.com/0x000NULL/vicerpf/blob/main/src/ttpf.rs).
+
+## BuckMe progress
+
+ViceHook 0.38.0 added a restricted checking-account debit through a negative `moneyAdd` amount, plus the Lua bindings `vh.money` and `vh.money_add`. The developer tested the C++ debit on larp with a copied save and one stack; the Lua calls are not confirmed in-game. The hook refuses a debit on a mission or with multiple checking stacks (likely above $15,000), and leaves at least $1. A real charge is still disabled in P4sc4l until the debit, exact balance change, persistence and actual alarm service have all been tested. See [ViceHook release notes](https://projects.ethanaldrich.net/vicehook/README.html).
+
 ## Test
 
-Run `lua vicehook/tests/run.lua` with Lua 5.4 from the repository root. Or use `python3 vicehook/tests/run.py` on Linux with liblua5.4. Five offline groups passed including the mocked native phone screen, map waypoint return and deferred notification.
+Run `lua vicehook/tests/run.lua` with Lua 5.4 from the repository root. Or use `python3 vicehook/tests/run.py` on Linux with liblua5.4. Seven offline groups passed, including mocked native phone rendering, both icon keys, missing-image fallback, map waypoint return and deferred notification.
 
 ## Limitations
 

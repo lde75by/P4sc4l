@@ -8,6 +8,7 @@
   "cooldownGameMinutes": 300,
   "unlockMode": "Immediate",
   "dialogueLanguage": "en",
+  "nativeHomeIcon": false,
   "previewBalance": 50000,
   "locations": [
     {"id":"demo-bank","name":"Demo bank","category":"Bank"},

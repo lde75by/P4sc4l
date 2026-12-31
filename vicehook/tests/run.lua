@@ -40,7 +40,8 @@ tests["reload and minimum cooldown"]=function()
     local bad={}; for k,v in pairs(c) do bad[k]=v end; bad.cooldownGameMinutes=299
     assert(not pcall(Core.validate,bad))
 end
-tests["ViceHook mock phone screen, map and native card"]=function()
+local function phoneTest(custom,hasLogo)
+    c.nativeHomeIcon=custom
     local timer,frame,unload,events
     local stored,card,registered=nil,nil,false
     local epoch,real,layer=0,0,0
@@ -48,6 +49,7 @@ tests["ViceHook mock phone screen, map and native card"]=function()
     local keys,point={},nil
     local badge=false
     local drawn={}
+    local imageCount=0
     events={}
     vh={
         json={decode=function(x) if x=="settings.json" then return c else return d end end},
@@ -55,13 +57,15 @@ tests["ViceHook mock phone screen, map and native card"]=function()
         store={get=function(k,default)if k=="p4sc4l_preview_v1" then return stored or default end return default end,
             set=function(_,s)stored=s end},
         joaat=function()return 123 end,log=function()end,notify=function()end,
-        phone_app_add=function()registered=true;return true end,phone_app_remove=function()registered=false end,
+        phone_app_add=function(_,icon)eq(icon,custom and 0x66D55E93E992F9EB or 0x7F76BAFA77B67264);registered=true;return true end,phone_app_remove=function()registered=false end,
         phone_app_badge=function(_,value)badge=value end,
         phone={selected_app=function()return 123 end,is_open=function()return phoneOpen end,show=function()return true end,hide=function()end,
             text=function(sender,message)card=message;return 7 end},
         marker_add=function()return 4 end,marker_name=function()end,marker_remove=function()end,
         layer_begin=function()layer=layer+1;drawn={};return layer end,layer_end=function()end,layer_free=function()end,
-        draw={rect=function()end,text=function(text)drawn[#drawn+1]=text end},
+        texture=function(name) eq(name,"logo.png"); if hasLogo then return 0 end end,
+        draw={rect=function()end,text=function(text)drawn[#drawn+1]=text end,
+            image=function(id,x,y,w,h) eq(id,0); assert(math.abs(w-2*h)<0.00001); imageCount=imageCount+1 end},
         pad=function()return {} end,key_down=function(k)return keys[k] or false end,
         block_input=function()end,block_pad=function()end,
         game_state=function()return {free=not phoneOpen and not mapOpen,map=mapOpen} end,
@@ -94,7 +98,12 @@ tests["ViceHook mock phone screen, map and native card"]=function()
     for i=1,301 do real=real+1000;timer() end
     eq(stored.phase,"cooldown")
     unload(); assert(not registered)
+    if hasLogo then assert(imageCount>0) else eq(imageCount,0) end
+    c.nativeHomeIcon=nil
 end
+tests["ViceHook mock phone screen, map, logo and native card"]=function() phoneTest(false,true) end
+tests["Custom native home tile key"]=function() phoneTest(true,true) end
+tests["Missing logo keeps app usable"]=function() phoneTest(false,false) end
 local count=0
 for name,fn in pairs(tests) do fn(); count=count+1; print("PASS "..name) end
 print(count.."/"..count.." tests passed")

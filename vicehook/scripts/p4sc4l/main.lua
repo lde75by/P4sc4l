@@ -14,7 +14,17 @@ if service.s.phase=="armed" and service.s.inbox and service.s.unread==nil then
     service.s.unread=true; service.s.cardPending=true; service:save()
 end
 local APP=vh.joaat("p4sc4l_preview")
-local ICON=0x7F76BAFA77B67264
+-- Native tile pictures are name64 keys, not overlay texture handles.
+-- Enable the private key only after installing the optional vicerpf home-icon package.
+local DEFAULT_ICON=0x7F76BAFA77B67264
+local CUSTOM_ICON=0x66D55E93E992F9EB
+local ICON=config.nativeHomeIcon==true and CUSTOM_ICON or DEFAULT_ICON
+local logo
+if type(vh.texture)=="function" then
+    local ok,id=pcall(vh.texture,"logo.png")
+    if ok and type(id)=="number" and id>=0 then logo=id end
+end
+if logo==nil then vh.log("P4sc4l: logo.png unavailable; using text-only header.") end
 local attached,chosen=false,false
 local titleLayer,contentLayer,visible=nil,nil,nil
 local page,rows,cursor,body="home",{},1,""
@@ -65,7 +75,10 @@ local function render()
     local nextLayer=record(function()
         vh.draw.rect(0,0,1,1,COLORS.bg)
         vh.draw.rect(0,0,1,0.15,COLORS.header)
-        vh.draw.text("P4sc4l",0.07,0.047,0.055,COLORS.text)
+        -- Phone screen is 512 x 1024: half as much normalized height
+        -- as width keeps the original square mark undistorted.
+        if logo~=nil then vh.draw.image(logo,0.055,0.025,0.20,0.10) end
+        vh.draw.text("P4sc4l",logo~=nil and 0.29 or 0.07,0.047,0.055,COLORS.text)
         vh.draw.text("PREVIEW",0.92,0.105,0.023,COLORS.accent,2)
         local y=0.185
         for _,line in ipairs(wrap(body,32)) do
@@ -187,10 +200,11 @@ local function attach()
     vh.phone.selected_app()
     titleLayer=record(function()
         vh.draw.rect(0.20,0.84,0.60,0.07,0x151A23F0)
-        vh.draw.text("P4sc4l",0.5,0.855,0.027,0xFFFFFFFF,1)
+        if logo~=nil then vh.draw.image(logo,0.24,0.845,0.10,0.05) end
+        vh.draw.text("P4sc4l",logo~=nil and 0.55 or 0.5,0.855,0.027,0xFFFFFFFF,1)
     end)
     updateBadge()
-    vh.log("P4sc4l: phone screen registered.")
+    vh.log("P4sc4l: phone screen registered; home icon="..(ICON==CUSTOM_ICON and "custom (archive required)" or "default")..".")
 end
 local function open()
     if not attached or not unlocked() then return end
@@ -278,4 +292,4 @@ vh.on_unload(function()
     if titleLayer then vh.layer_free(titleLayer) end
     if attached then vh.phone_app_remove(APP) end
 end)
-vh.log("P4sc4l v0.3.0: phone screen preview; native waypoint flow; no real debit or alarm hook.")
+vh.log("P4sc4l v0.4.0: phone screen preview; native waypoint flow; no real debit or alarm hook.")

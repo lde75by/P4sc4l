@@ -1,0 +1,9 @@
+{
+  "name": "p4sc4l-home-icon",
+  "version": "0.4.0",
+  "author": "P4sc4l project",
+  "description": "Original P4sc4l home tile picture, unique texture key",
+  "files": [
+    "data/ttdb/ui/ttdb_ui.ttpf/66d55e93e992f9eb.png"
+  ]
+}
