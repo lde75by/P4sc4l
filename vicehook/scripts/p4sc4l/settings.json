@@ -1,0 +1,17 @@
+{
+  "minFee": 10000,
+  "maxFee": 15000,
+  "minPreparationGameMinutes": 30,
+  "maxPreparationGameMinutes": 60,
+  "minDelayRealSeconds": 120,
+  "maxDelayRealSeconds": 300,
+  "cooldownGameMinutes": 300,
+  "unlockMode": "Immediate",
+  "dialogueLanguage": "en",
+  "previewBalance": 50000,
+  "locations": [
+    {"id":"demo-bank","name":"Demo bank","category":"Bank"},
+    {"id":"demo-payday","name":"Demo payday","category":"Payday"},
+    {"id":"demo-jeweler","name":"Demo jeweler","category":"HighEndJeweler"}
+  ]
+}

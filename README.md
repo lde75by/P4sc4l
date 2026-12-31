@@ -1,4 +1,10 @@
-# P4sc4l v0.1.0
+# P4sc4l
+
+## ViceHook v0.2 integration preview
+
+New: [install the ViceHook Lua preview](vicehook/README.md) (no compiler required). It uses the documented phone app, alert, text-card, marker, clock and persistence APIs. Actual game money and alarm modifications are pending. [Research and technical limitations](docs/VICEHOOK_RESEARCH.md). Five offline Lua tests passed; in-game compatibility is unverified.
+
+## Original C# v0.1.0 prototype
 
 A standalone, original C# gameplay-mod **prototype** for a future GTA VI single-player integration. It is not a GTA VI mod binary and cannot be loaded into the game today. No Rockstar source, assets, native function addresses, game memory access, network access, or real-world security functionality are included.
 

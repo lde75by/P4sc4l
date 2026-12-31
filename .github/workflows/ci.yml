@@ -12,3 +12,9 @@ jobs:
           dotnet-version: '8.0.x'
       - run: dotnet build src/P4sc4l.Simulator/P4sc4l.Simulator.csproj -c Release
       - run: dotnet run --project tests/P4sc4l.Tests/P4sc4l.Tests.csproj -c Release
+  lua-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y lua5.4
+      - run: lua5.4 vicehook/tests/run.lua

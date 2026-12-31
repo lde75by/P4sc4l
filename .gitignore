@@ -3,3 +3,5 @@
 .vs/
 *.user
 sim-save/
+vicehook/scripts/p4sc4l/store.json*
+vicehook/scripts/p4sc4l/*.log
