@@ -1,6 +1,8 @@
-# P4sc4l v0.5 — ViceHook integration preview
+# P4sc4l v0.5.1 — ViceHook integration preview
 
 This is a direct ViceHook Lua mod for offline GTA VI story mode on the documented Xbox Series 1.0.2.1 build under a supported PC runtime layer. The v0.2 phone tile, full-screen alert dialogue and payment preview were verified by the user on VODKA Continued with ViceHook 0.38.1. The user confirmed the v0.3 app renders in the phone screen on ViceHook 0.38.1. v0.4 adds the original P4 logo and an optional independent home-tile texture. The user confirmed the logo appears in the selected-app title; the native tile still requires the separate archive package. v0.5 adds map-first target classification, risk bands, a read-only live checking balance and preparation timing safeguards.
+
+v0.5.1 addresses the ViceHook 0.38.1 frame-time warning reported by the user. Idle frames now return before querying game APIs; inactive phone focus and failed layer-display retries are checked every 150 ms, and countdown/card work only runs when needed. The open app still consumes navigation input per frame. Offline tests verify API-call counts, retries and layer cleanup, but actual frame time has not been measured in-game.
 
 ## Install / update on Windows
 
@@ -52,6 +54,8 @@ Manual installation (alternative):
 4. Install with `& $vicerpf mod install $game $icon --mods $mods`. Check the output for successful installation and confirm the mod loader is active for this launcher.
 5. Set `"nativeHomeIcon": true` in the installed Lua mod's `settings.json`, start the game, and open the phone. This native texture install and display need in-game verification. If the tile is blank, set the flag back to false and reload the Lua mod. The app header still shows the artwork. To remove the archive package with the game closed, use `& $vicerpf mod uninstall $game p4sc4l-home-icon --mods $mods`.
 
+A blank circular home tile together with the correct P4 logo in the title strip indicates that the Lua logo is working, but the game has not rendered the separate home-screen picture. In `ViceHook.log`, find the line `P4sc4l: phone screen registered; home icon=...`. If it says `default`, the custom texture is not enabled. If it says `custom (archive required)`, confirm the installer completed, the rebuilt store exists, the launcher loads the same mods directory, and the game was fully restarted. Send the registration line and installer output if the icon is still blank; the Lua registration alone cannot verify the archive is being read.
+
 The stock placeholder remains the default until this archive step is completed; changing the shared default icon would affect other apps. See [ViceHook's phone API](https://projects.ethanaldrich.net/vicehook/wiki/lua-hud-and-phone.html) and [vicerpf's texture-store implementation](https://github.com/0x000NULL/vicerpf/blob/main/src/ttpf.rs).
 
 ## BuckMe progress
@@ -60,7 +64,7 @@ ViceHook 0.38.0 added a restricted checking-account debit through a negative `mo
 
 ## Test
 
-Run `lua vicehook/tests/run.lua` with Lua 5.4 from the repository root. Or use `python3 vicehook/tests/run.py` on Linux with liblua5.4. Fourteen offline groups passed, including target classification, risk pricing, old-inbox migration, separate timing gates, waypoint failure and retry, native icon marker preservation, and notification scheduling.
+Run `lua vicehook/tests/run.lua` with Lua 5.4 from the repository root. Or use `python3 vicehook/tests/run.py` on Linux with liblua5.4. Fifteen offline groups passed, including target classification, risk pricing, old-inbox migration, separate timing gates, waypoint failure and retry, native icon marker preservation, and notification scheduling, idle frame API-call counts and throttled layer retries.
 
 ## Limitations
 

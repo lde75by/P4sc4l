@@ -1,8 +1,8 @@
 # P4sc4l
 
-## ViceHook v0.5 integration preview
+## ViceHook v0.5.1 integration preview
 
-[Install the ViceHook Lua preview](vicehook/README.md) (no compiler required). Map-first selection, provisional fictional target catalogue, risk-based quotes, read-only BuckMe checking, delayed inbox and optional native logo. Fourteen offline Lua tests passed. Actual game money deduction and alarm modifications remain disabled; coordinate matching, native balance reads and the optional tile still need in-game validation. [Research and technical limitations](docs/VICEHOOK_RESEARCH.md).
+[Install the ViceHook Lua preview](vicehook/README.md) (no compiler required). Map-first selection, provisional fictional target catalogue, risk-based quotes, read-only BuckMe checking, delayed inbox and optional native logo. Fifteen offline Lua tests passed, including idle-frame and rendering-retry regression tests. Frame-time improvement requires in-game verification. Actual game money deduction and alarm modifications remain disabled; coordinate matching, native balance reads and the optional tile still need in-game validation. [Research and technical limitations](docs/VICEHOOK_RESEARCH.md).
 
 ## Original C# v0.1.0 prototype
 

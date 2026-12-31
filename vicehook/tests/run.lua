@@ -44,7 +44,7 @@ tests["reload and minimum cooldown"]=function()
 end
 local function phoneTest(custom,hasLogo,scenario)
     c.nativeHomeIcon=scenario=="installedIcon" and "auto" or custom
-    local timer,frame,unload,events
+    local timer,poll,frame,unload,events
     local stored,card,registered=nil,nil,false
     local epoch,real,layer=0,0,0
     local phoneOpen,mapOpen=false,false
@@ -54,6 +54,10 @@ local function phoneTest(custom,hasLogo,scenario)
     local badge=false
     local drawn={}
     local imageCount=0
+    local calls={phone=0,clock=0,real=0,gameState=0,pad=0,show=0}
+    local showFails=false
+    local freed={}
+    local function count(name) calls[name]=calls[name]+1 end
     events={}
     vh={
         json={decode=function(x) if x=="settings.json" then return c else return d end end},
@@ -64,34 +68,59 @@ local function phoneTest(custom,hasLogo,scenario)
         joaat=function()return 123 end,log=function(message)logs[#logs+1]=message end,notify=function()end,
         phone_app_add=function(_,icon)eq(icon,custom and 0x66D55E93E992F9EB or 0x7F76BAFA77B67264);registered=true;return true end,phone_app_remove=function()registered=false end,
         phone_app_badge=function(_,value)badge=value end,
-        phone={selected_app=function()return 123 end,is_open=function()return phoneOpen end,show=function()return true end,hide=function()end,
+        phone={selected_app=function()count("phone");return 123 end,is_open=function()count("phone");return phoneOpen end,
+            state=function()count("phone");return {open=phoneOpen,focused_app=123} end,
+            show=function()count("show");return not showFails end,hide=function()end,
             text=function(sender,message)card=message;return 7 end},
         marker_add=function()return 4 end,marker_name=function()end,marker_remove=function()end,
-        layer_begin=function()layer=layer+1;drawn={};return layer end,layer_end=function()end,layer_free=function()end,
+        layer_begin=function()layer=layer+1;drawn={};return layer end,layer_end=function()end,layer_free=function(id)assert(not freed[id], "double layer free");freed[id]=true end,
         texture=function(name) eq(name,"logo.png"); if hasLogo then return 0 end end,
         draw={rect=function()end,text=function(text)drawn[#drawn+1]=text end,
             image=function(id,x,y,w,h) eq(id,0); assert(math.abs(w-2*h)<0.00001); imageCount=imageCount+1 end},
-        pad=function()return {} end,key_down=function(k)return keys[k] or false end,
+        pad=function()count("pad");return {} end,key_down=function(k)return keys[k] or false end,
         block_input=function()end,block_pad=function()end,
-        game_state=function()return {free=not phoneOpen and not mapOpen,map=mapOpen} end,
+        game_state=function()count("gameState");return {free=not phoneOpen and not mapOpen,map=mapOpen} end,
         on=function(name,fn)events[name]=fn end,on_frame=function(fn)frame=fn end,
         on_unload=function(fn)unload=fn end,
-        every=function(_,fn)timer=fn end,native=function(name)
-            if name=="CLOCK::VI_GET_CLOCK_EPOCH_SECONDS" then return epoch
+        every=function(ms,fn)if ms==1000 then timer=fn elseif ms==150 then poll=fn else error("Unexpected timer") end end,native=function(name)
+            if name=="CLOCK::VI_GET_CLOCK_EPOCH_SECONDS" then count("clock");return epoch
             elseif name=="HUD::IS_WAYPOINT_ACTIVE" then return point~=nil
             elseif name=="MAP::_GET_WAYPOINT_COORDS" then if badCoords then error("test failure") end; return point end
             error("Unexpected native "..name)
         end,
-        game_time=function()return real end,ticks=function()return real end
+        game_time=function()count("real");return real end,ticks=function()return real end
     }
     dofile("vicehook/scripts/p4sc4l/main.lua")
     timer(); assert(registered)
+    -- Frame callbacks in free roam must not call phone, clock, game-state or input APIs.
+    if scenario=="performance" then
+        local baseline=calls.phone
+        for i=1,600 do frame() end
+        eq(calls.phone,baseline); eq(calls.pad,0); eq(calls.show,0)
+        for i=1,10 do timer() end
+        eq(calls.clock,0); eq(calls.real,0); eq(calls.gameState,0)
+        phoneOpen=true; poll(); eq(calls.show,1)
+        for i=1,600 do frame() end
+        eq(calls.phone,baseline+1); eq(calls.pad,0); eq(calls.show,1)
+        phoneOpen=false; poll()
+    end
     local function open()
         phoneOpen=true; events.phone_select(nil,{focused=123,item=0xE15DE0A1}); frame()
     end
     local function press(k) keys[k]=true;frame();keys[k]=false;frame() end
     if scenario=="stale" then point={x=1,y=2} end
-    open(); press("ENTER") -- select on map
+    if scenario=="performance" then
+        showFails=true
+        open()
+        local before=calls.show
+        for i=1,60 do frame() end
+        eq(calls.show,before)
+        poll(); eq(calls.show,before+1)
+        -- Retry only on the timer; after success there are no repeated shows.
+        showFails=false; poll(); eq(calls.show,before+2)
+        poll(); eq(calls.show,before+2)
+    else open() end
+    press("ENTER") -- select on map
     phoneOpen=false; frame(); mapOpen=true
     -- Some runtimes run no Lua frames while the pause map is open.
     if scenario~="noMapFrames" then frame() end
@@ -124,6 +153,9 @@ local function phoneTest(custom,hasLogo,scenario)
     eq(stored.phase,"cooldown")
     unload(); assert(not registered)
     if hasLogo then assert(imageCount>0) else eq(imageCount,0) end
+    if scenario=="performance" then
+        for id=1,layer do assert(freed[id],"unfreed layer "..id) end
+    end
     c.nativeHomeIcon=nil
 end
 tests["ViceHook mock phone screen, map, logo and native card"]=function() phoneTest(false,true) end
@@ -152,6 +184,7 @@ tests["New job clears old completion and waits on both clocks"]=function()
     eq(legacy:advance(1,0),nil);eq(legacy.s.phase,"preparing")
 end
 tests["Native icon survives settings replacement"]=function() phoneTest(true,true,"installedIcon") end
+tests["Idle frames avoid game API calls and failed shows are throttled"]=function() phoneTest(false,true,"performance") end
 local count=0
 for name,fn in pairs(tests) do fn(); count=count+1; print("PASS "..name) end
 print(count.."/"..count.." tests passed")

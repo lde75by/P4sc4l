@@ -78,6 +78,15 @@ end
 local function record(draw)
     local layer=vh.layer_begin(); draw(); vh.layer_end(); return layer
 end
+-- Keep the previous displayed layer alive until its replacement is accepted.
+local function showLayer(layer)
+    if not layer or visible==layer then return end
+    if vh.phone.show(layer)==true then
+        local previous=visible
+        visible=layer
+        if previous and previous~=titleLayer and previous~=contentLayer then vh.layer_free(previous) end
+    end
+end
 local function render()
     local nextLayer=record(function()
         vh.draw.rect(0,0,1,1,COLORS.bg)
@@ -104,15 +113,19 @@ local function render()
     local prev=contentLayer
     contentLayer=nextLayer
     dirty=false
-    if chosen and vh.phone.show(nextLayer)==true then visible=nextLayer end
     if prev and prev~=visible then vh.layer_free(prev) end
+    if chosen then showLayer(nextLayer) end
 end
 local function ui(name,text,options)
     page,body,rows,cursor,dirty=name,text,options,1,true
 end
 local function row(label,fn) return {label=label,action=fn} end
 local function hide()
-    if visible then vh.phone.hide(); visible=nil end
+    if visible then
+        vh.phone.hide()
+        if visible~=titleLayer and visible~=contentLayer then vh.layer_free(visible) end
+        visible=nil
+    end
 end
 local function close()
     chosen=false; hide()
@@ -219,7 +232,10 @@ home=function()
     elseif s.phase=="armed" then
         ui("home","Preview assignment ready. Test uses a synthetic alarm only.",{
             row("Test alarm",function()
-                if service:preview_alarm(s.location) then ui("result","Synthetic effect active. Real game alarms unchanged.",{row("Back",home)}) end
+                if service:preview_alarm(s.location) then
+                    lastEpoch,lastReal=nil,nil
+                    ui("result","Synthetic effect active. Real game alarms unchanged.",{row("Back",home)})
+                end
             end),row("Inbox",inbox),row("Close",close)})
     else
         local message=s.phase=="cooldown" and dialog.cooldown or dialog.busy
@@ -231,7 +247,7 @@ local function attach()
     if attached or not unlocked() then return end
     if not vh.phone_app_add(APP,ICON) then return end
     attached=true
-    vh.phone.selected_app()
+    vh.phone.state() -- start the native phone observer once
     titleLayer=record(function()
         vh.draw.rect(0.20,0.84,0.60,0.07,0x151A23F0)
         if logo~=nil then vh.draw.image(logo,0.24,0.845,0.10,0.05) end
@@ -251,21 +267,30 @@ end
 vh.on("phone_select",function(_,event)
     if event.focused==APP and event.item==0xE15DE0A1 and not chosen then open() end
 end)
+local function phoneFocused()
+    if not attached then return false end
+    local state=vh.phone.state()
+    return state and state.open and state.focused_app==APP
+end
+-- Focus/title updates do not need frame-rate polling. Failed layer shows
+-- are also retried here, rather than hammering the renderer every frame.
+vh.every(150,function()
+    if not attached then return end
+    if chosen then
+        if contentLayer and not dirty and visible~=contentLayer and phoneFocused() then showLayer(contentLayer) end
+    elseif phoneFocused() then showLayer(titleLayer)
+    else hide() end
+end)
+local NAV_KEYS={"UP","DOWN","ENTER","BACK"}
 vh.on_frame(function()
-    local focused=attached and vh.phone.is_open() and vh.phone.selected_app()==APP
-    if not focused then
-        if chosen then close() else hide() end
-        return
-    end
-    if not chosen then
-        if visible~=titleLayer and vh.phone.show(titleLayer)==true then visible=titleLayer end
-        return
-    end
+    -- Free-roam hot path: no native calls, input polling or allocations.
+    if not chosen then return end
+    if not phoneFocused() then close(); return end
     local pad=vh.pad() or {}
     local function held(key,p) return vh.key_down(key) or pad[p] end
     local input={up=held("UP","up"),down=held("DOWN","down"),accept=held("ENTER","a"),back=held("BACK","b")}
     -- Consume only app navigation keys; leave pause/start and other game controls alone.
-    for _,key in ipairs({"UP","DOWN","ENTER","BACK"}) do vh.block_input(key) end
+    for _,key in ipairs(NAV_KEYS) do vh.block_input(key) end
     vh.block_pad("up","down","a","b")
     if waitRelease then
         if not input.accept and not input.back then waitRelease=false end
@@ -279,35 +304,40 @@ vh.on_frame(function()
         end
     end
     padWas=input
-    if chosen and dirty then render()
-    elseif chosen and visible~=contentLayer and vh.phone.show(contentLayer)==true then visible=contentLayer end
+    if chosen and dirty then render() end
 end)
 -- No F9 binding: VODKA Continued uses it for the performance panel.
 vh.every(1000,function()
     attach()
-    local epoch=vh.native("CLOCK::VI_GET_CLOCK_EPOCH_SECONDS")
-    local real=vh.game_time()
-    if type(epoch)=="number" and type(real)=="number" then
-        local dm=lastEpoch and math.max(0,(epoch-lastEpoch)/60) or 0
-        local ds=lastReal and math.max(0,(real-lastReal)/1000) or 0
-        if dm>120 then dm=0 end; if ds>10 then ds=0 end
-        lastEpoch,lastReal=epoch,real
-        local event=service:advance(dm,ds)
-        if event then
-            if event=="ready" then updateBadge(); vh.log("P4sc4l: ready message queued.") end
-            if chosen and page=="home" then home() end
-        end
-        if not lastSave or real-lastSave>=10000 or real<lastSave then
-            if service.s.phase~="available" then service:save() end
-            lastSave=real
-        end
+    local phase=service.s.phase
+    -- Available/armed assignments have no running countdown. Avoid needless
+    -- clock calls, save writes, and game-state inspection while waiting.
+    if phase=="preparing" or phase=="effect" or phase=="cooldown" then
+        local epoch=vh.native("CLOCK::VI_GET_CLOCK_EPOCH_SECONDS")
+        local real=vh.game_time()
+        if type(epoch)=="number" and type(real)=="number" then
+            local dm=lastEpoch and math.max(0,(epoch-lastEpoch)/60) or 0
+            local ds=lastReal and math.max(0,(real-lastReal)/1000) or 0
+            if dm>120 then dm=0 end; if ds>10 then ds=0 end
+            lastEpoch,lastReal=epoch,real
+            local event=service:advance(dm,ds)
+            if event then
+                if event=="ready" then updateBadge(); vh.log("P4sc4l: ready message queued.") end
+                if chosen and page=="home" then home() end
+            end
+            if not lastSave or real-lastSave>=10000 or real<lastSave then
+                if service.s.phase~="available" then service:save() end
+                lastSave=real
+            end
+        else lastEpoch,lastReal=nil,nil end
     else lastEpoch,lastReal=nil,nil end
     -- A native card is only requested in free roam, not while the phone/pause UI is active.
     -- API success means queued, not guaranteed displayed. Keep inbox and badge as fallbacks.
-    local state=vh.game_state()
+    if not service.s.cardPending then return end
     local now=vh.ticks()
-    if service.s.cardPending and state and state.free==true and not vh.phone.is_open()
-        and (not lastCardAttempt or now-lastCardAttempt>=5000) then
+    if lastCardAttempt and now-lastCardAttempt<5000 then return end
+    local state=vh.game_state()
+    if state and state.free==true and not vh.phone.is_open() then
         lastCardAttempt=now
         local id,why=vh.phone.text("P4sc4l",dialog.ready,{seconds=15})
         if id then
@@ -322,4 +352,4 @@ vh.on_unload(function()
     if titleLayer then vh.layer_free(titleLayer) end
     if attached then vh.phone_app_remove(APP) end
 end)
-vh.log("P4sc4l v0.5.0: phone screen preview; native waypoint flow; no real debit or alarm hook.")
+vh.log("P4sc4l v0.5.1: phone screen preview; native waypoint flow; no real debit or alarm hook.")
