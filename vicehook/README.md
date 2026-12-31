@@ -1,6 +1,6 @@
-# P4sc4l v0.4.1 — ViceHook integration preview
+# P4sc4l v0.5 — ViceHook integration preview
 
-This is a direct ViceHook Lua mod for offline GTA VI story mode on the documented Xbox Series 1.0.2.1 build under a supported PC runtime layer. The v0.2 phone tile, full-screen alert dialogue and payment preview were verified by the user on VODKA Continued with ViceHook 0.38.1. The user confirmed the v0.3 app renders in the phone screen on ViceHook 0.38.1. v0.4 adds the original P4 logo and an optional independent home-tile texture. The user confirmed the logo appears in the selected-app title; the native tile still requires the separate archive package. v0.4.1 removes the map-state gate from waypoint validation and adds native-read diagnostics.
+This is a direct ViceHook Lua mod for offline GTA VI story mode on the documented Xbox Series 1.0.2.1 build under a supported PC runtime layer. The v0.2 phone tile, full-screen alert dialogue and payment preview were verified by the user on VODKA Continued with ViceHook 0.38.1. The user confirmed the v0.3 app renders in the phone screen on ViceHook 0.38.1. v0.4 adds the original P4 logo and an optional independent home-tile texture. The user confirmed the logo appears in the selected-app title; the native tile still requires the separate archive package. v0.5 adds map-first target classification, risk bands, a read-only live checking balance and preparation timing safeguards.
 
 ## Install / update on Windows
 
@@ -8,17 +8,29 @@ This is a direct ViceHook Lua mod for offline GTA VI story mode on the documente
 2. Download this repository ZIP. Copy the files in `vicehook/scripts/p4sc4l` directly into your existing `mods/scripts/p4sc4l` folder, replacing the source, settings and manifest files. Preserve `store.json` if you want to keep the current preview assignment; back up any personalized settings first.
 3. Start in offline story mode, open ViceMenu (F4), Mods > Lua mods > Reload Lua mods if needed. Open the in-game phone and select P4sc4l.
 4. Use **Up/Down and Enter**, or **D-pad Up/Down and A**, for menu navigation. Backspace / B returns or closes the custom page. The app is drawn on the actual phone screen through ViceHook's documented phone layer. F9 is no longer used because VODKA Continued reserves it.
-5. Call or Text → choose category → close the phone → **open the regular game map manually** → set a new waypoint → close the map fully and reopen P4sc4l. A changed waypoint is sufficient; Lua no longer needs to observe the map being open. The mod reads the waypoint and displays the simulated quote. If it does not, choose Check waypoint and send the P4sc4l waypoint baseline/check lines from ViceHook.log. No direct RydeMe-style automatic map-open API is verified. It does not book a ride.
-6. Accept the simulated payment. After 30–60 in-game minutes, the mod sets the inbox + app unread badge and requests a native text message card once the game is in free roam. The request result is logged in ViceHook.log. A successful card request is not proof that the game rendered it.
+5. Select **Select target on map** → close the phone → open the regular game map manually → set a new waypoint at a supported business → close the map fully and reopen P4sc4l. The mod identifies the closest catalogued business and quotes based on its type. If the point is unknown or ambiguous, it refuses the quote. Automatic RydeMe-style map opening is still unverified.
+6. Accept the preview quote (no real debit). After BOTH 30–60 in-game minutes and at least 60 seconds of unpaused gameplay, the mod sets the inbox + app unread badge and requests a native text message card once the game is in free roam. The request result is logged in ViceHook.log. A successful card request is not proof that the game rendered it.
 7. Test alarm only exercises the preview timer. It does not change any actual alarm or wanted level.
 
-Optional tester-supplied x/y/z fields in the settings location catalogue draw native map markers and require a waypoint within 100 game metres of a configured marker. The default locations have no actual game coordinates: selecting a waypoint tests the interaction but does not identify a real business. Native game save-slot integration is still pending; one mod-specific store is shared across the leads.
+### Target catalogue and risk pricing
+
+The default settings now include 14 provisional fictional GTA VI business locations sourced from the community game-coordinate listings [banks](https://gta6help.com/map/banks/), [payday loans](https://gta6help.com/map/payday-loans/), and [jewelry stores](https://gta6help.com/map/jewelry-stores/), credited to GTAVIMap by jeanropke via GTA6Help. Coordinate compatibility with actual ViceHook waypoint values and coverage have not been verified in game. This is a pilot catalogue, not a complete list, and no real-world locations are used. Select the corresponding business on the game's normal map; a waypoint within 40 game metres is matched to the closest listed target, unless another is within 5 metres of the same distance. The lookup never invents an unknown business. Optional verified elevation (`z`) enables additional mod markers; the default XY-only records use the game's existing map, with no fabricated elevation.
+
+| Type | Quote range (fictional BuckMe) |
+|---|---:|
+| Payday | 10,000–11,500 |
+| High-end jeweler | 11,501–13,500 |
+| Bank | 13,501–15,000 |
+
+These are game balance assumptions, not measured risk. Change risk bands or add validated in-game coordinates in settings.json. Keep the existing store when updating; previous assignments remain synthetic and the preparation migration clears stale ready messages for in-progress jobs. Native save-slot integration is still pending.
+
+The home page uses `vh.money("checking")` if supported, with an unavailable fallback rather than a made-up live balance. The internal simulated ledger is still used for testing; no real charge is made until the actual effect and debit are validated.
 
 ## Logo on the phone home screen (optional native texture)
 
 The normal Lua update includes `logo.png` and displays it in the app header and in the title strip when the tile is focused. No archive mod is required for those two placements. For the actual home tile, ViceHook expects a game UI picture key rather than a PNG file. The optional [home-icon package](home-icon/) adds the original 128 × 128 logo under a private key, `66d55e93e992f9eb`, without intentionally replacing any stock icon.
 
-**Easy installation:** with the game closed and the Lua update copied, double-click `vicehook/Install-HomeIcon.cmd` from the extracted repository. Enter your game, launcher mods and ViceRPF executable paths when prompted. The script runs the local archive check, requires confirmation, installs the texture and enables `nativeHomeIcon` in the installed settings only after successful installation. It backs up settings and does not touch the assignment store. The installer has not been run on Windows here.
+**Easy installation:** with the game closed and the Lua update copied, double-click `vicehook/Install-HomeIcon.cmd` from the extracted repository. Enter your game, launcher mods and ViceRPF executable paths when prompted. The script runs the local archive check, requires confirmation, installs the texture verifies the rebuilt UI store exists, enables `nativeHomeIcon` in the installed settings, and creates a small `home-icon.installed` marker only after successful installation. Keep that marker across updates: the default `"auto"` setting reads it. Explicit false disables the icon. It backs up settings and does not touch the assignment store. The installer has not been run on Windows here.
 
 If ViceRPF or its mod loader is missing, install the compatible tools from the official sources. The native tile cannot be changed by copying the Lua files alone.
 
@@ -48,13 +60,13 @@ ViceHook 0.38.0 added a restricted checking-account debit through a negative `mo
 
 ## Test
 
-Run `lua vicehook/tests/run.lua` with Lua 5.4 from the repository root. Or use `python3 vicehook/tests/run.py` on Linux with liblua5.4. Eleven offline groups passed, including waypoint validation even without map frames, stale/missing waypoints, native read failure and retry, both icon keys, logo fallback and deferred notification.
+Run `lua vicehook/tests/run.lua` with Lua 5.4 from the repository root. Or use `python3 vicehook/tests/run.py` on Linux with liblua5.4. Fourteen offline groups passed, including target classification, risk pricing, old-inbox migration, separate timing gates, waypoint failure and retry, native icon marker preservation, and notification scheduling.
 
 ## Limitations
 
 - Native phone contact and message database writes are not verified; the app and inbox are separate. The phone card is a temporary native display, not a native message thread.
 - Real business IDs, automatic opening of the game's exact map view and actual map selection binding are pending.
 - No real BuckMe charge, location-specific robbery alarm hook, or game save-slot synchronization.
-- The prototype does not modify police or real-world systems. The optional artwork package adds a texture to a rebuilt UI store in the mods folder, not the original game archive.
+- The prototype does not modify actual police or real-world systems. The optional artwork package adds a texture to a rebuilt UI store in the mods folder, not the original game archive.
 
 See [research](../docs/VICEHOOK_RESEARCH.md).

@@ -2,8 +2,10 @@ package.path="vicehook/scripts/p4sc4l/?.lua;"..package.path
 local Core=require("core")
 local c={minFee=10000,maxFee=15000,minPreparationGameMinutes=30,maxPreparationGameMinutes=60,
     minDelayRealSeconds=120,maxDelayRealSeconds=300,cooldownGameMinutes=300,
+    minPreparationRealSeconds=60,targetRadius=40,
+    riskFees={Payday={min=10000,max=11500},HighEndJeweler={min=11501,max=13500},Bank={min=13501,max=15000}},
     unlockMode="Immediate",dialogueLanguage="en",previewBalance=50000,
-    locations={{id="one",name="Demo bank",category="Bank"},{id="two",name="Demo jeweler",category="HighEndJeweler"}}}
+    locations={{id="one",name="Demo bank",category="Bank",x=10,y=20},{id="two",name="Demo jeweler",category="HighEndJeweler",x=200,y=200},{id="three",name="Demo payday",category="Payday",x=400,y=400}}}
 local d={greeting="Where?",quote="{fee} via {currency}",accepted="Accepted",ready="I hacked the comms network. it should take some time until they figure it out",busy="Busy",cooldown="Cooldown",insufficientFunds="Insufficient",declined="Declined"}
 local function eq(a,b) assert(a==b,tostring(a).." ~= "..tostring(b)) end
 local function new(rng,s) return Core.new(c,s,function() end,rng) end
@@ -22,7 +24,7 @@ tests["decline and insufficient funds"]=function()
 end
 tests["single-use and two separate clocks"]=function()
     local f=new(math.min); buy(f)
-    eq(f.s.balance,40000); assert(not f:offer("Bank","one")); f:decline()
+    eq(f.s.balance,36499); assert(not f:offer("Bank","one")); f:decline()
     f:advance(29,1000); eq(f.s.phase,"preparing")
     eq(f:advance(1,0),"ready"); eq(f.s.phase,"armed")
     f:advance(999,999); eq(f.s.phase,"armed")
@@ -35,13 +37,13 @@ end
 tests["reload and minimum cooldown"]=function()
     local f=new(math.min); buy(f); f:advance(10,0)
     local after=new(math.max,f.s); eq(after.s.remaining,20)
-    after:advance(20,0); assert(after:preview_alarm("one"))
+    after:advance(20,60); assert(after:preview_alarm("one"))
     eq(after.s.remaining,120); assert(after.s.inbox)
     local bad={}; for k,v in pairs(c) do bad[k]=v end; bad.cooldownGameMinutes=299
     assert(not pcall(Core.validate,bad))
 end
 local function phoneTest(custom,hasLogo,scenario)
-    c.nativeHomeIcon=custom
+    c.nativeHomeIcon=scenario=="installedIcon" and "auto" or custom
     local timer,frame,unload,events
     local stored,card,registered=nil,nil,false
     local epoch,real,layer=0,0,0
@@ -55,9 +57,10 @@ local function phoneTest(custom,hasLogo,scenario)
     events={}
     vh={
         json={decode=function(x) if x=="settings.json" then return c else return d end end},
-        read_file=function(name)return name end,
+        read_file=function(name) if name=="home-icon.installed" then return scenario=="installedIcon" and "66d55e93e992f9eb" or nil end; return name end,
         store={get=function(k,default)if k=="p4sc4l_preview_v1" then return stored or default end return default end,
             set=function(_,s)stored=s end},
+        money=function(kind)eq(kind,"checking");return 98765 end,
         joaat=function()return 123 end,log=function(message)logs[#logs+1]=message end,notify=function()end,
         phone_app_add=function(_,icon)eq(icon,custom and 0x66D55E93E992F9EB or 0x7F76BAFA77B67264);registered=true;return true end,phone_app_remove=function()registered=false end,
         phone_app_badge=function(_,value)badge=value end,
@@ -88,7 +91,7 @@ local function phoneTest(custom,hasLogo,scenario)
     end
     local function press(k) keys[k]=true;frame();keys[k]=false;frame() end
     if scenario=="stale" then point={x=1,y=2} end
-    open(); press("ENTER"); press("ENTER") -- call, choose Bank
+    open(); press("ENTER") -- select on map
     phoneOpen=false; frame(); mapOpen=true
     -- Some runtimes run no Lua frames while the pause map is open.
     if scenario~="noMapFrames" then frame() end
@@ -106,9 +109,15 @@ local function phoneTest(custom,hasLogo,scenario)
     end
     press("ENTER") -- accept preview quote after returning from map
     eq(stored.phase,"preparing")
-    epoch=3600; real=1000; timer(); eq(stored.phase,"armed")
+    eq(stored.inbox,nil); eq(stored.cardPending,nil)
+    -- First tick establishes a fresh baseline; a large game-clock jump must not
+    -- deliver early. The actual elapsed game-time minimum is separate.
+    epoch=3600; real=1000; timer(); eq(stored.phase,"preparing")
+    epoch=7200; real=2000; timer(); eq(stored.phase,"preparing"); eq(stored.inbox,nil)
+    for i=1,59 do real=real+1000;timer() end
+    eq(stored.phase,"armed")
     eq(card,nil); assert(badge) -- phone open: queue card, do not request it prematurely
-    phoneOpen=false; frame(); real=2000; timer(); eq(card,d.ready)
+    phoneOpen=false; frame(); real=real+1000; timer(); eq(card,d.ready)
     assert(not stored.cardPending)
     open(); press("ENTER"); eq(stored.phase,"effect")
     for i=1,301 do real=real+1000;timer() end
@@ -124,6 +133,25 @@ tests["Waypoint detected without map frames"]=function() phoneTest(false,true,"n
 tests["Unchanged waypoint is rejected"]=function() phoneTest(false,true,"stale") end
 tests["Native coordinate failure can be retried"]=function() phoneTest(false,true,"readFailure") end
 tests["No waypoint is rejected and retry works"]=function() phoneTest(false,true,"noWaypoint") end
+tests["Risk pricing follows target category"]=function()
+    local f=new(math.min)
+    for _,pair in ipairs({{"Payday","three",10000},{"HighEndJeweler","two",11501},{"Bank","one",13501}}) do
+        eq(f:offer(pair[1],pair[2]).fee,pair[3]);f:decline()
+    end
+    eq(f:target(11,20).id,"one");eq(f:target(210,205).id,"two");eq(f:target(420,400).id,"three")
+    eq(f:target(1000,1000),nil)
+end
+tests["New job clears old completion and waits on both clocks"]=function()
+    local f=new(math.min,{phase="available",balance=50000,inbox=true,unread=true,cardPending=true})
+    buy(f);eq(f.s.inbox,nil);eq(f.s.unread,nil);eq(f.s.cardPending,nil)
+    f:advance(60,0);eq(f.s.phase,"preparing");eq(f.s.inbox,nil)
+    f:advance(0,59);eq(f.s.phase,"preparing")
+    eq(f:advance(0,1),"ready");assert(f.s.inbox)
+    local legacy=new(math.min,{phase="preparing",balance=20000,location="one",remaining=1,delay=120,inbox=true,unread=true,cardPending=true})
+    eq(legacy.s.inbox,nil);eq(legacy.s.cardPending,nil)
+    eq(legacy:advance(1,0),nil);eq(legacy.s.phase,"preparing")
+end
+tests["Native icon survives settings replacement"]=function() phoneTest(true,true,"installedIcon") end
 local count=0
 for name,fn in pairs(tests) do fn(); count=count+1; print("PASS "..name) end
 print(count.."/"..count.." tests passed")

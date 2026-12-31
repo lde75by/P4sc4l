@@ -48,6 +48,10 @@ try {
     }
     if ((Read-Host 'Install the independent texture into the selected mods folder? (YES)') -cne 'YES') { throw 'Cancelled.' }
     $null = Run-Vicerpf @('mod','install',$Game,$package,'--mods',$Mods)
+    $store = Join-Path $Mods 'rpf\data\ttdb\ui\ttdb_ui.ttpf'
+    if (-not (Test-Path -LiteralPath $store -PathType Leaf)) {
+        throw 'ViceRPF reported success but the rebuilt UI texture store was not found in the selected mods folder.'
+    }
     # Do not change settings until the archive install has succeeded.
     $config | Add-Member -NotePropertyName nativeHomeIcon -NotePropertyValue $true -Force
     $backup = $settings + '.before-home-icon.' + [DateTime]::UtcNow.ToString('yyyyMMddHHmmssfff') + '.bak'
@@ -59,7 +63,9 @@ try {
     } finally {
         if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp }
     }
-    Write-Host 'Texture installed; nativeHomeIcon enabled. Start the game and check the phone tile.'
+    $marker = Join-Path (Split-Path $settings -Parent) 'home-icon.installed'
+    [IO.File]::WriteAllText($marker, '66d55e93e992f9eb', [Text.UTF8Encoding]::new($false))
+    Write-Host 'Texture installed; nativeHomeIcon enabled. Start the game and check the phone tile.' 
     Write-Host 'The ViceRPF mod loader must be active in your launcher. If the tile is blank, set nativeHomeIcon to false and report the installation output.'
     exit 0
 } catch {

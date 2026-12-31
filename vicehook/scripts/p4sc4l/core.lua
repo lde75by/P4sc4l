@@ -12,6 +12,14 @@ function M.validate(c)
         local a,b = c[pair[1]],c[pair[2]]
         assert(whole(a) and whole(b) and a > 0 and b >= a, "Invalid " .. pair[1])
     end
+    assert(whole(c.minPreparationRealSeconds) and c.minPreparationRealSeconds>=60, "Minimum preparation: 60 gameplay seconds")
+    assert(type(c.targetRadius)=="number" and c.targetRadius>0 and c.targetRadius<=100, "Invalid target radius")
+    local previous=c.minFee-1
+    for _,kind in ipairs({"Payday","HighEndJeweler","Bank"}) do
+        local band=c.riskFees and c.riskFees[kind]
+        assert(band and whole(band.min) and whole(band.max) and band.min>previous and band.max>=band.min and band.max<=c.maxFee, "Invalid or overlapping risk fees")
+        previous=band.max
+    end
     assert(whole(c.cooldownGameMinutes) and c.cooldownGameMinutes >= 300, "Minimum cooldown: 300")
     assert(whole(c.previewBalance) and c.previewBalance >= 0, "Invalid preview balance")
     assert(c.unlockMode == "Immediate" or c.unlockMode == "Mission", "Invalid unlock mode")
@@ -23,7 +31,7 @@ function M.validate(c)
         assert(type(loc.id) == "string" and #loc.id > 0 and not ids[loc.id], "Duplicate or invalid location")
         assert(type(loc.name) == "string" and #loc.name > 0 and #loc.name <= 50 and cats[loc.category], "Invalid location")
         if loc.x ~= nil or loc.y ~= nil or loc.z ~= nil then
-            for _,v in ipairs({"x","y","z"}) do
+            for _,v in ipairs(loc.z~=nil and {"x","y","z"} or {"x","y"}) do
                 local n = loc[v]
                 assert(type(n)=="number" and n==n and math.abs(n)<1000000, "Invalid map coordinate")
             end
@@ -44,19 +52,43 @@ function M.new(c, saved, persist, rng)
     if self.s.phase == "preparing" or self.s.phase == "armed" or self.s.phase == "effect" then
         assert(type(self.s.location)=="string" and whole(self.s.delay) and self.s.delay>0, "Invalid saved assignment")
     end
+    -- Old preview saves carried ready flags into new jobs. Migrate once without
+    -- changing their fee, remaining game minutes or cooldown.
+    if self.s.phase=="preparing" then
+        self.s.inbox=nil; self.s.unread=nil; self.s.cardPending=nil
+        if type(self.s.preparationRealRemaining)~="number" or self.s.preparationRealRemaining<0 or self.s.preparationRealRemaining~=self.s.preparationRealRemaining then
+            self.s.preparationRealRemaining=c.minPreparationRealSeconds
+        end
+    end
     function self:save() persist(self.s) end
     function self:locations(category)
         local result = {}
         for _,loc in ipairs(c.locations) do
-            if loc.category == category then result[#result+1] = loc end
+            if not category or loc.category == category then result[#result+1] = loc end
         end
         return result
+    end
+    -- Resolve against the configured fictional game catalogue only. Never
+    -- fabricate a category for an unrecognised waypoint.
+    function self:target(x,y)
+        local best,dist,second
+        for _,loc in ipairs(c.locations) do
+            if loc.x and loc.y then
+                local d=math.sqrt((x-loc.x)^2+(y-loc.y)^2)
+                if not dist or d<dist then second=dist; best,dist=loc,d
+                elseif not second or d<second then second=d end
+            end
+        end
+        if not best or dist>c.targetRadius then return nil,"unknown" end
+        if second and second-dist<5 then return nil,"ambiguous" end
+        return best
     end
     function self:offer(category, id)
         if self.s.phase ~= "available" then return nil end
         for _,loc in ipairs(self:locations(category)) do
             if loc.id == id then
-                self.quote = {location=id,fee=rng(c.minFee,c.maxFee)}
+                local band=c.riskFees[category]
+                self.quote = {location=id,fee=rng(band.min,band.max)}
                 return self.quote
             end
         end
@@ -68,7 +100,8 @@ function M.new(c, saved, persist, rng)
         if not q or self.s.phase ~= "available" or self.s.balance < q.fee then return false end
         self.s = {phase="preparing", balance=self.s.balance-q.fee, location=q.location,
             remaining=rng(c.minPreparationGameMinutes,c.maxPreparationGameMinutes),
-            delay=rng(c.minDelayRealSeconds,c.maxDelayRealSeconds), inbox=self.s.inbox, unread=self.s.unread, cardPending=self.s.cardPending}
+            delay=rng(c.minDelayRealSeconds,c.maxDelayRealSeconds),
+            preparationRealRemaining=c.minPreparationRealSeconds}
         self:save()
         return true
     end
@@ -85,7 +118,8 @@ function M.new(c, saved, persist, rng)
         local old=s.phase
         if old=="preparing" then
             s.remaining=math.max(0,s.remaining-gameMinutes)
-            if s.remaining==0 then s.phase="armed"; s.inbox=true; s.unread=true; s.cardPending=true; self:save(); return "ready" end
+            s.preparationRealRemaining=math.max(0,s.preparationRealRemaining-realSeconds)
+            if s.remaining==0 and s.preparationRealRemaining==0 then s.phase="armed"; s.inbox=true; s.unread=true; s.cardPending=true; self:save(); return "ready" end
         elseif old=="effect" then
             s.remaining=math.max(0,s.remaining-realSeconds)
             if s.remaining==0 then

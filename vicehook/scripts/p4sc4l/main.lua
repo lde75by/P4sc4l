@@ -18,7 +18,14 @@ local APP=vh.joaat("p4sc4l_preview")
 -- Enable the private key only after installing the optional vicerpf home-icon package.
 local DEFAULT_ICON=0x7F76BAFA77B67264
 local CUSTOM_ICON=0x66D55E93E992F9EB
-local ICON=config.nativeHomeIcon==true and CUSTOM_ICON or DEFAULT_ICON
+-- Keep the installation marker outside the shipped settings so ordinary
+-- updates cannot silently switch an installed home tile back to stock.
+local installed=false
+if config.nativeHomeIcon=="auto" then
+    local ok,marker=pcall(vh.read_file,"home-icon.installed")
+    installed=ok and type(marker)=="string" and marker:match("^66d55e93e992f9eb%s*$")~=nil
+end
+local ICON=(config.nativeHomeIcon==true or installed) and CUSTOM_ICON or DEFAULT_ICON
 local logo
 if type(vh.texture)=="function" then
     local ok,id=pcall(vh.texture,"logo.png")
@@ -28,7 +35,7 @@ if logo==nil then vh.log("P4sc4l: logo.png unavailable; using text-only header."
 local attached,chosen=false,false
 local titleLayer,contentLayer,visible=nil,nil,nil
 local page,rows,cursor,body="home",{},1,""
-local category,waypointStart=nil,nil
+local waypointStart=nil
 local markers={}
 local lastEpoch,lastReal,lastSave,lastCardAttempt
 local padWas={}
@@ -111,7 +118,7 @@ local function close()
     chosen=false; hide()
     if page~="map" then service:decline(); clearMarkers(); page="home" end
 end
-local home, categories, inbox, chooseLocation
+local home, inbox, chooseLocation
 -- The pause-map flag is not a prerequisite: some runtimes do not dispatch
 -- Lua frames while the map is open. Compare real waypoint snapshots instead.
 local function waypoint()
@@ -136,28 +143,27 @@ local function same(a,b)
     return a.status=="point" and b.status=="point" and math.abs(a.x-b.x)<1 and math.abs(a.y-b.y)<1
 end
 local function cancelMap()
-    clearMarkers(); category=nil; waypointStart=nil; categories()
+    clearMarkers(); waypointStart=nil; home()
 end
 local function mapPage(message)
-    ui("map",message or "Close the phone. Open the map and set a NEW waypoint. Reopen this app.",{
+    ui("map",message or "Select your target on the map. Close the phone, set a new waypoint, then return.",{
         row("Check waypoint",function() chooseLocation() end),
         row("Cancel",cancelMap)
     })
 end
-local function startMap(kind)
-    category=kind
+local function startMap()
     waypointStart=waypoint()
     vh.log("P4sc4l: waypoint baseline: "..describe(waypointStart))
-    showMarkers(service:locations(category))
+    showMarkers(service:locations())
     if waypointStart.status=="error" then
-        mapPage("Cannot read starting waypoint. Clear it on the map, then cancel and select category again.")
+        mapPage("Cannot read starting waypoint. Clear it on the map, then cancel and start again.")
     else mapPage() end
 end
 chooseLocation=function()
     local point=waypoint()
     vh.log("P4sc4l: waypoint check: "..describe(point))
     if not waypointStart or waypointStart.status=="error" then
-        return mapPage("Starting waypoint unknown. Clear it, cancel and select category again.")
+        return mapPage("Starting waypoint unknown. Clear it, cancel and start again.")
     end
     if point.status=="error" then
         return mapPage("Game waypoint read failed. Close the map fully and retry. See ViceHook.log.")
@@ -166,55 +172,50 @@ chooseLocation=function()
     elseif same(point,waypointStart) then
         return mapPage("Waypoint unchanged. Set a different waypoint and try again.")
     end
-    local candidates=service:locations(category)
-    local picked,dist
-    for _,loc in ipairs(candidates) do
-        if loc.x and loc.y then
-            local d=(loc.x-point.x)^2+(loc.y-point.y)^2
-            if not dist or d<dist then picked,dist=loc,d end
-        end
-    end
-    if picked and dist>100^2 then
-        return ui("map","Waypoint is not near an eligible preview marker. Select a marked location on the map.",{
-            row("Check waypoint",chooseLocation),row("Cancel",function() clearMarkers(); category=nil; categories() end)})
-    end
-    -- Without a verified business catalogue, the explicit preview accepts a waypoint
-    -- for a synthetic category only. This never identifies actual businesses.
+    local picked,why=service:target(point.x,point.y)
     if not picked then
-        for _,loc in ipairs(candidates) do if not loc.x then picked=loc; break end end
+        vh.log("P4sc4l: target lookup: "..tostring(why))
+        return mapPage(why=="ambiguous" and "Two targets are too close. Set a more precise waypoint." or
+            "No known business at that waypoint. Select a supported business on the map and retry.")
     end
-    if not picked then return ui("map","No configured locations in this category.",{row("Back",categories)}) end
     clearMarkers()
-    local q=service:offer(category,picked.id)
+    local q=service:offer(picked.category,picked.id)
     if not q then return home() end
-    local quote=dialog.quote:gsub("{fee}",tostring(q.fee)):gsub("{currency}","demo BuckMe")
-    ui("quote",picked.name.." (preview). "..quote.." No real game debit.",{
+    local labels={Payday="Payday",HighEndJeweler="Jeweler",Bank="Bank"}
+    local quote=dialog.quote:gsub("{fee}",tostring(q.fee)):gsub("{currency}","BuckMe")
+    ui("quote",picked.name.." / "..labels[picked.category]..". "..quote.." Preview: no real debit.",{
         row("Accept preview",function()
             local ok=service:accept()
-            ui("result",ok and dialog.accepted or dialog.insufficientFunds,{row("Back",home)})
+            if ok then
+                -- Reset both sampling baselines; time before payment is not preparation time.
+                lastEpoch,lastReal=nil,nil
+                updateBadge()
+                vh.log(string.format("P4sc4l: preparation started: %.0f game min, %.0f gameplay sec minimum.",service.s.remaining,service.s.preparationRealRemaining))
+            end
+            ui("result",ok and dialog.accepted or "Preview funds exhausted. No actual BuckMe charged.",{row("Back",home)})
         end),
         row("Decline",function() service:decline(); home() end)
     })
 end
-categories=function()
-    ui("category",dialog.greeting,{
-        row("Banks",function() startMap("Bank") end),
-        row("Paydays",function() startMap("Payday") end),
-        row("High-end jewelers",function() startMap("HighEndJeweler") end),
-        row("Back",home)
-    })
+local function checking()
+    if type(vh.money)=="function" then
+        local ok,value,why=pcall(vh.money,"checking")
+        if ok and type(value)=="number" and value>=0 then return "$"..tostring(value) end
+        vh.log("P4sc4l: checking balance unavailable: "..tostring(ok and why or value))
+    end
+    return "unavailable"
 end
 inbox=function()
     service.s.unread=false; service:save(); updateBadge()
     ui("inbox",service.s.inbox and dialog.ready or "No messages.",{row("Back",home)})
 end
 home=function()
-    clearMarkers(); category=nil
+    clearMarkers(); waypointStart=nil
     local s=service.s
     if not unlocked() then return ui("home","Contact locked.",{row("Close",close)}) end
     if s.phase=="available" then
-        ui("home","Demo balance: "..s.balance..". No real payment or alarm changes.",{
-            row("Call",categories),row("Text",categories),row("Inbox",inbox),row("Close",close)})
+        ui("home","BuckMe checking: "..checking()..". Preview only: no real charge.",{
+            row("Select target on map",startMap),row("Inbox",inbox),row("Close",close)})
     elseif s.phase=="armed" then
         ui("home","Preview assignment ready. Test uses a synthetic alarm only.",{
             row("Test alarm",function()
@@ -222,6 +223,7 @@ home=function()
             end),row("Inbox",inbox),row("Close",close)})
     else
         local message=s.phase=="cooldown" and dialog.cooldown or dialog.busy
+        if s.phase=="preparing" then message=message.." "..math.ceil(s.remaining).." game min; at least "..math.ceil(s.preparationRealRemaining).." gameplay sec left." end
         ui("home",message.." ("..s.phase..")",{row("Inbox",inbox),row("Close",close)})
     end
 end
@@ -236,12 +238,12 @@ local function attach()
         vh.draw.text("P4sc4l",logo~=nil and 0.55 or 0.5,0.855,0.027,0xFFFFFFFF,1)
     end)
     updateBadge()
-    vh.log("P4sc4l: phone screen registered; home icon="..(ICON==CUSTOM_ICON and "custom (archive required)" or "default")..".")
+    vh.log("P4sc4l: phone screen registered; home icon="..(ICON==CUSTOM_ICON and "custom (archive required)" or "default").."; setting="..tostring(config.nativeHomeIcon).."; marker="..tostring(installed)..".")
 end
 local function open()
     if not attached or not unlocked() then return end
     chosen=true; waitRelease=true
-    if page=="map" and category then
+    if page=="map" and waypointStart then
         -- Returning from the actual pause map reads the player's waypoint.
         chooseLocation()
     else home() end
@@ -320,4 +322,4 @@ vh.on_unload(function()
     if titleLayer then vh.layer_free(titleLayer) end
     if attached then vh.phone_app_remove(APP) end
 end)
-vh.log("P4sc4l v0.4.1: phone screen preview; native waypoint flow; no real debit or alarm hook.")
+vh.log("P4sc4l v0.5.0: phone screen preview; native waypoint flow; no real debit or alarm hook.")

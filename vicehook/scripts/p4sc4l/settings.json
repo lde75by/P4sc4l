@@ -8,11 +8,122 @@
   "cooldownGameMinutes": 300,
   "unlockMode": "Immediate",
   "dialogueLanguage": "en",
-  "nativeHomeIcon": false,
+  "nativeHomeIcon": "auto",
   "previewBalance": 50000,
   "locations": [
-    {"id":"demo-bank","name":"Demo bank","category":"Bank"},
-    {"id":"demo-payday","name":"Demo payday","category":"Payday"},
-    {"id":"demo-jeweler","name":"Demo jeweler","category":"HighEndJeweler"}
-  ]
+    {
+      "id": "payday-la-perle",
+      "name": "Quick Buck - La Perle",
+      "category": "Payday",
+      "x": -624,
+      "y": 1640
+    },
+    {
+      "id": "payday-little-cuba",
+      "name": "Payday Loans - Little Cuba",
+      "category": "Payday",
+      "x": -1297,
+      "y": 448
+    },
+    {
+      "id": "payday-rockridge",
+      "name": "Payday Loans - Rockridge",
+      "category": "Payday",
+      "x": -1155,
+      "y": 1010
+    },
+    {
+      "id": "payday-southside",
+      "name": "Payday Loans - Southside",
+      "category": "Payday",
+      "x": -1658,
+      "y": -2046
+    },
+    {
+      "id": "payday-hamlet",
+      "name": "Quick Buck - Hamlet",
+      "category": "Payday",
+      "x": -2548,
+      "y": -3642
+    },
+    {
+      "id": "bank-washington",
+      "name": "Fleeca - Washington Beach",
+      "category": "Bank",
+      "x": 1510,
+      "y": 1827
+    },
+    {
+      "id": "bank-ocean",
+      "name": "Fleeca - Ocean Beach",
+      "category": "Bank",
+      "x": 1798,
+      "y": 516
+    },
+    {
+      "id": "bank-tequesta",
+      "name": "Fleeca - Tequesta",
+      "category": "Bank",
+      "x": -940,
+      "y": -1086
+    },
+    {
+      "id": "bank-ambrosia",
+      "name": "ShoreFront - Ambrosia",
+      "category": "Bank",
+      "x": -2764,
+      "y": 4377
+    },
+    {
+      "id": "jeweler-covgari",
+      "name": "Covgari",
+      "category": "HighEndJeweler",
+      "x": -311,
+      "y": 2308
+    },
+    {
+      "id": "jeweler-roval",
+      "name": "Roval Jewelry",
+      "category": "HighEndJeweler",
+      "x": -335,
+      "y": 2263
+    },
+    {
+      "id": "jeweler-blanc",
+      "name": "Blanc & Giroux",
+      "category": "HighEndJeweler",
+      "x": -287,
+      "y": 2227
+    },
+    {
+      "id": "jeweler-richardson",
+      "name": "Richardson Jewelry & Diamonds",
+      "category": "HighEndJeweler",
+      "x": -690,
+      "y": -100
+    },
+    {
+      "id": "jeweler-icegem",
+      "name": "ICEGEM Diamonds & Watches",
+      "category": "HighEndJeweler",
+      "x": -622,
+      "y": -169
+    }
+  ],
+  "minPreparationRealSeconds": 60,
+  "riskFees": {
+    "Payday": {
+      "min": 10000,
+      "max": 11500
+    },
+    "HighEndJeweler": {
+      "min": 11501,
+      "max": 13500
+    },
+    "Bank": {
+      "min": 13501,
+      "max": 15000
+    }
+  },
+  "targetRadius": 40
 }
