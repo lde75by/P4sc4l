@@ -1,10 +1,8 @@
-# P4sc4l v0.5.2 — ViceHook integration preview
+# P4sc4l v0.6.0 — Company-wide ViceHook preview
 
-This is a direct ViceHook Lua mod for offline GTA VI story mode on the documented Xbox Series 1.0.2.1 build under a supported PC runtime layer. The v0.2 phone tile, full-screen alert dialogue and payment preview were verified by the user on VODKA Continued with ViceHook 0.38.1. The user confirmed the v0.3 app renders in the phone screen on ViceHook 0.38.1. v0.4 adds the original P4 logo and an optional independent home-tile texture. The user confirmed the logo appears in the selected-app title; the native tile still requires the separate archive package. v0.5 adds map-first target classification, risk bands, a read-only live checking balance and preparation timing safeguards.
+Offline GTA VI story mode, ViceHook 0.38.1 on VODKA Continued (game build 1.0.2.1). The player selects a banking company or payday loan chain, not a waypoint. The flat preview quote remains 10,000 BuckMe. Company-wide window logic is implemented and tested; actual alarm deferral and real debit are **not enabled**.
 
-v0.5.1 addresses the ViceHook 0.38.1 frame-time warning reported by the user. Idle frames now return before querying game APIs; inactive phone focus and failed layer-display retries are checked every 150 ms, and countdown/card work only runs when needed. The open app still consumes navigation input per frame. Offline tests verify API-call counts, retries and layer cleanup, but actual frame time has not been measured in-game.
-
-v0.5.2 replaces variable pricing with a flat 10,000 BuckMe quote for banks and payday loan businesses only. Other or unrecognised targets receive the custom refusal without an offer, simulated payment or cooldown. Existing paid preview jobs are preserved; the new eligibility and price apply to new requests.
+The phone layer, app title/logo, and preview payment were confirmed by the user in earlier versions. v0.5.1's idle-frame performance improvements are retained. The separate native home-screen texture is still unverified in-game.
 
 ## Install / update on Windows
 
@@ -12,25 +10,39 @@ v0.5.2 replaces variable pricing with a flat 10,000 BuckMe quote for banks and p
 2. Download this repository ZIP. Copy the files in `vicehook/scripts/p4sc4l` directly into your existing `mods/scripts/p4sc4l` folder, replacing the source, settings and manifest files. Preserve `store.json` if you want to keep the current preview assignment; back up any personalized settings first.
 3. Start in offline story mode, open ViceMenu (F4), Mods > Lua mods > Reload Lua mods if needed. Open the in-game phone and select P4sc4l.
 4. Use **Up/Down and Enter**, or **D-pad Up/Down and A**, for menu navigation. Backspace / B returns or closes the custom page. The app is drawn on the actual phone screen through ViceHook's documented phone layer. F9 is no longer used because VODKA Continued reserves it.
-5. Select **Select target on map** → close the phone → open the regular game map manually → set a new waypoint at a supported business → close the map fully and reopen P4sc4l. The mod identifies the closest catalogued business and offers a flat 10,000 BuckMe quote only for banks and paydays. Unknown or unsupported targets receive the refusal; ambiguous points prompt a more precise waypoint. Automatic RydeMe-style map opening is still unverified.
-6. Accept the preview quote (no real debit). After BOTH 30–60 in-game minutes and at least 60 seconds of unpaused gameplay, the mod sets the inbox + app unread badge and requests a native text message card once the game is in free roam. The request result is logged in ViceHook.log. A successful card request is not proof that the game rendered it.
-7. Test alarm only exercises the preview timer. It does not change any actual alarm or wanted level.
+5. Select **Select company** → **Banks** or **Payday loans** → company. No map, location picker or waypoint is necessary. Other business displays P4sc4l's refusal without payment.
+6. Accept the preview quote (no real debit). After BOTH 30–60 in-game minutes and at least 60 seconds of unpaused gameplay, the mod sets the inbox + app unread badge and requests a native text message card once the game is in free roam. The request result is logged in ViceHook.log; success means queued, not guaranteed displayed.
+7. For an armed preview, **Test company window** starts one random 120–300 gameplay-second countdown. **Test another branch** uses the same remaining time; no reset. Upon expiry, the existing five-game-hour cooldown begins. These buttons do not modify actual alarms.
 
-### Target catalogue and flat pricing
+### Company catalogue and pricing
 
-The default settings keep 14 provisional fictional GTA VI business locations sourced from the community game-coordinate listings [banks](https://gta6help.com/map/banks/), [payday loans](https://gta6help.com/map/payday-loans/), and [jewelry stores](https://gta6help.com/map/jewelry-stores/), credited to GTAVIMap by jeanropke via GTA6Help. Only the four banks and five payday loan locations are eligible; the five jewelry locations are retained for classification and rejection, not offers. Coordinate compatibility and completeness are unverified. A waypoint within 40 game metres is matched to the closest listed location, unless another is within 5 metres of the same distance. Optional verified elevation (`z`) enables additional markers for eligible businesses.
+| Type | Companies | Fee |
+|---|---|---:|
+| Bank | Lombank, Fleeca, ShoreFront, Gibson Brothers Bank, Druthers State Bank | 10,000 BuckMe |
+| Payday | Quick Buck, Payday Loans Store, Cash Flow | 10,000 BuckMe |
+| Other | Refused | None |
 
-| Type | Quote |
-|---|---:|
-| Payday | 10,000 BuckMe |
-| Bank | 10,000 BuckMe |
-| Other or unrecognised target | Refused |
+The provisional company names come from community game listings ([GTABase](https://www.gtabase.com/gta-6/map/?feature=bank), [GTA6SecretMap](https://gta6secretmap.com/gta-6-map/locations/banks/), [GTA6Explore](https://gta6explore.com/guides/bank-run/)). Their native branch attribution is not complete. The user identified the traced bank as Lombank, but does not remember the branch; only that observed hash is configured. "Payday Loans Store" is a provisional company label.
 
-Refusal dialogue: "seriously ? don´t waste your time. I sure won´t waste mine. thats not worth the hassle"
+Refusal: "seriously ? don´t waste your time. I sure won´t waste mine. thats not worth the hassle"
 
-The map selection stays open for another attempt; no quote, payment, assignment or cooldown is created by a refusal. A valid business missing from the provisional catalogue will also be refused until its correct game coordinates are added. Update `settings.json` with the Lua scripts: the new `fee` field replaces the old risk bands. Keep the existing store when updating; previous paid preview assignments are preserved at their original terms. Native save-slot integration is still pending.
+An accepted company job stays armed indefinitely until a matching alarm is deferred (preview button only currently). Multiple matching branch requests in the shared window receive only the remaining time. No other company benefits. One assignment at a time; no cancellation or refund after acceptance; cooldown begins when the window expires, not when preparation completes. Update all Lua files and `settings.json` together. The old waypoint settings are obsolete. Preserve the store: existing paid bank/payday previews migrate to their company without payment or time changes; unrecognised old jobs stay legacy previews and cannot match a native location.
 
-The home page uses `vh.money("checking")` if supported, with an unavailable fallback rather than a made-up live balance. The internal simulated ledger is still used for testing; no real charge is made until the actual effect and debit are validated.
+The home page reads `vh.money("checking")` if supported. The internal simulated ledger is still used for testing; no real charge is made.
+
+### Actual alarm integration: first native observation
+
+The user's ViceTrace.log confirmed these game-script calls:
+
+- `VI_IS_ROBBERY_LOCATION_ALARM_ACTIVE`: initially false, then true after the alarm.
+- `VI_TRIGGER_ROBBERY_LOCATION_ALARM`: observed for low 32-bit location hash `77F7D5B4` (Lombank, exact branch unknown).
+- `VI_START_ROBBERY_AT_LOCATION`: not observed in this trace.
+
+With `nativeAlarmDiagnostics: true`, an armed Lombank job reads the observed location's alarm status once per second using the read-only native. With several configured branch hashes the probe rotates through them. A transition logs `P4sc4l: native alarm observed ... active=true; observation only, no delay applied.` A native failure disables that hash for this observation session. No unverified mutation is attempted. A late observation does not consume the job or start the preview window. False does not prove a branch is loaded or the native usable; the Lua call remains to be verified on the user's runtime.
+
+Only the confirmed Lombank hash is configured. A different branch may not be detected. Add additional observed, company-attributed hashes to `nativeLocationHashes` as eight-digit hexadecimal strings. Unknown hashes are not treated as members of a company. The pure core already implements hash resolution and the nonrenewable shared delay window for a future pre-execution adapter.
+
+ViceHook's public [nativeWatch](https://projects.ethanaldrich.net/vicehook/README.html) observes **after** a game-native call. Its [C++ hook API](https://projects.ethanaldrich.net/vicehook/wiki/already-built-in.html) requires a verified address/pattern and function signature. Until a safe pre-execution hook and branch mapping are established, we cannot defer and replay the real alarm. No global police/wanted level suppression is substituted.
 
 ## Logo on the phone home screen (optional native texture)
 
@@ -68,13 +80,13 @@ ViceHook 0.38.0 added a restricted checking-account debit through a negative `mo
 
 ## Test
 
-Run `lua vicehook/tests/run.lua` with Lua 5.4 from the repository root. Or use `python3 vicehook/tests/run.py` on Linux with liblua5.4. Seventeen offline groups passed, including target classification, flat pricing and unsupported/unknown target refusals, old-inbox migration, separate timing gates, waypoint failure and retry, native icon marker preservation, and notification scheduling, idle frame API-call counts and throttled layer retries.
+Run `lua vicehook/tests/run.lua` with Lua 5.4 from the repository root. Or use `python3 vicehook/tests/run.py` on Linux with liblua5.4. Sixteen offline groups passed, including company selection, fixed fee, unsupported refusal, multiple branches sharing one window, native hash normalization and fail-closed lookup, migration, read-only alarm observations, timing, notifications, and frame-time regression checks.
 
 ## Limitations
 
 - Native phone contact and message database writes are not verified; the app and inbox are separate. The phone card is a temporary native display, not a native message thread.
-- Real business IDs, automatic opening of the game's exact map view and actual map selection binding are pending.
-- No real BuckMe charge, location-specific robbery alarm hook, or game save-slot synchronization.
+- Complete native branch-to-company mapping and pre-execution alarm deferral are pending. Waypoint selection is no longer required.
+- No real BuckMe charge, actual alarm delay, or game save-slot synchronization. The new alarm probe only reads the game state.
 - The prototype does not modify actual police or real-world systems. The optional artwork package adds a texture to a rebuilt UI store in the mods folder, not the original game archive.
 
 See [research](../docs/VICEHOOK_RESEARCH.md).

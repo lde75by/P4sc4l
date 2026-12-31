@@ -1,8 +1,8 @@
 # P4sc4l
 
-## ViceHook v0.5.2 integration preview
+## ViceHook v0.6.0 company-wide integration preview
 
-[Install the ViceHook Lua preview](vicehook/README.md) (no compiler required). Map-first selection, provisional fictional target catalogue, flat 10,000 BuckMe quotes for banks and paydays only, refusal of all other targets, read-only BuckMe checking, delayed inbox and optional native logo. Seventeen offline Lua tests passed, including idle-frame and rendering-retry regression tests. Frame-time improvement requires in-game verification. Actual game money deduction and alarm modifications remain disabled; coordinate matching, native balance reads and the optional tile still need in-game validation. [Research and technical limitations](docs/VICEHOOK_RESEARCH.md).
+[Install the ViceHook Lua preview](vicehook/README.md) (no compiler required). Select a banking company or payday chain instead of a map location; 10,000 BuckMe preview fee, delayed confirmation, one shared 2–5 minute window across that company's branches, then a five-game-hour cooldown. Sixteen offline Lua tests passed. A native alarm trigger was confirmed in the user's trace; a new read-only alarm probe uses its observed Lombank location ID. Complete branch mapping, actual alarm deferral and real BuckMe deduction are still pending. [Research and technical limitations](docs/VICEHOOK_RESEARCH.md).
 
 ## Original C# v0.1.0 prototype (historical rules)
 
@@ -53,4 +53,4 @@ See [integration contract and limitations](docs/INTEGRATION.md).
 
 ## Status
 
-Implemented source and automated test cases are intended for the simulated prototype only. The separate ViceHook integration above implements phone UI, clock and waypoint previews. Native BuckMe debit, save slots, actual alarm callbacks and mission APIs remain **pending** validation. No playable GTA VI release or compatibility claim is made.
+Implemented source and automated test cases are intended for the simulated prototype only. The separate ViceHook integration above implements phone UI, clock and company-wide assignment previews with a native alarm-status probe. Native BuckMe debit, save slots, actual alarm callbacks and mission APIs remain **pending** validation. No playable GTA VI release or compatibility claim is made.

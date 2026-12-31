@@ -1,5 +1,6 @@
--- ViceHook phone-screen integration preview. No native money or alarm mutation.
+-- ViceHook company-wide phone integration. Native alarm observation only.
 local Core=require("core")
+local AlarmProbe=require("alarm_probe")
 local function json(name)
     local data,why=vh.json.decode(assert(vh.read_file(name),"Missing "..name))
     return assert(data,why)
@@ -35,28 +36,12 @@ if logo==nil then vh.log("P4sc4l: logo.png unavailable; using text-only header."
 local attached,chosen=false,false
 local titleLayer,contentLayer,visible=nil,nil,nil
 local page,rows,cursor,body="home",{},1,""
-local waypointStart=nil
-local markers={}
 local lastEpoch,lastReal,lastSave,lastCardAttempt
 local padWas={}
 local waitRelease=false
 local dirty=true
 local function unlocked()
     return config.unlockMode=="Immediate" or vh.store.get("mission_unlocked",false)==true
-end
-local function note(text) vh.notify("[P4sc4l preview] "..text) end
-local function clearMarkers()
-    for _,id in ipairs(markers) do vh.marker_remove(id) end
-    markers={}
-end
-local function showMarkers(locations)
-    clearMarkers()
-    for _,loc in ipairs(locations) do
-        if loc.x and loc.y and loc.z then
-            local marker=vh.marker_add({x=loc.x,y=loc.y,z=loc.z},"objective")
-            if marker then markers[#markers+1]=marker end
-        end
-    end
 end
 local function updateBadge()
     if attached then vh.phone_app_badge(APP,service.s.unread==true) end
@@ -128,88 +113,56 @@ local function hide()
     end
 end
 local function close()
-    chosen=false; hide()
-    if page~="map" then service:decline(); clearMarkers(); page="home" end
+    chosen=false; hide(); service:decline(); page="home"
 end
-local home, inbox, chooseLocation
--- The pause-map flag is not a prerequisite: some runtimes do not dispatch
--- Lua frames while the map is open. Compare real waypoint snapshots instead.
-local function waypoint()
-    local ok,active=pcall(vh.native,"HUD::IS_WAYPOINT_ACTIVE")
-    if not ok then return {status="error",detail="IS_WAYPOINT_ACTIVE: "..tostring(active)} end
-    if active==false or active==0 then return {status="none"} end
-    if active~=true and active~=1 then return {status="error",detail="Unexpected active result: "..tostring(active)} end
-    local ok2,pos=pcall(vh.native,"MAP::_GET_WAYPOINT_COORDS")
-    if not ok2 then return {status="error",detail="GET_WAYPOINT_COORDS: "..tostring(pos)} end
-    local function valid(n) return type(n)=="number" and n==n and math.abs(n)<1000000 end
-    if type(pos)~="table" or not valid(pos.x) or not valid(pos.y) then
-        local detail=type(pos)=="table" and (" x="..tostring(pos.x).." y="..tostring(pos.y)) or tostring(pos)
-        return {status="error",detail="Invalid coordinate result ("..type(pos)..") "..detail}
-    end
-    return {status="point",x=pos.x,y=pos.y}
+local home, inbox, chooseCategory, chooseCompany
+local probe=AlarmProbe.new(vh.native,vh.log)
+local function companyName(id)
+    local co=service:company(id)
+    return co and co.name or "Legacy assignment"
 end
-local function describe(p)
-    if p.status=="point" then return string.format("point %.2f, %.2f",p.x,p.y) end
-    return p.status..(p.detail and (": "..p.detail) or "")
-end
-local function same(a,b)
-    return a.status=="point" and b.status=="point" and math.abs(a.x-b.x)<1 and math.abs(a.y-b.y)<1
-end
-local function cancelMap()
-    clearMarkers(); waypointStart=nil; home()
-end
-local function mapPage(message)
-    ui("map",message or "Select your target on the map. Close the phone, set a new waypoint, then return.",{
-        row("Check waypoint",function() chooseLocation() end),
-        row("Cancel",cancelMap)
-    })
-end
-local function startMap()
-    waypointStart=waypoint()
-    vh.log("P4sc4l: waypoint baseline: "..describe(waypointStart))
-    showMarkers(service:locations())
-    if waypointStart.status=="error" then
-        mapPage("Cannot read starting waypoint. Clear it on the map, then cancel and start again.")
-    else mapPage() end
-end
-chooseLocation=function()
-    local point=waypoint()
-    vh.log("P4sc4l: waypoint check: "..describe(point))
-    if not waypointStart or waypointStart.status=="error" then
-        return mapPage("Starting waypoint unknown. Clear it, cancel and start again.")
-    end
-    if point.status=="error" then
-        return mapPage("Game waypoint read failed. Close the map fully and retry. See ViceHook.log.")
-    elseif point.status=="none" then
-        return mapPage("Game reports no active waypoint. Set a new waypoint, close the map and retry.")
-    elseif same(point,waypointStart) then
-        return mapPage("Waypoint unchanged. Set a different waypoint and try again.")
-    end
-    local picked,why=service:target(point.x,point.y)
-    if not picked then
-        vh.log("P4sc4l: target lookup: "..tostring(why))
-        service:decline()
-        -- Unknown or unsupported targets never create a payment option.
-        return mapPage(why=="ambiguous" and "Two targets are too close. Set a more precise waypoint." or dialog.unsupportedTarget)
-    end
-    clearMarkers()
-    local q=service:offer(picked.category,picked.id)
+local function offerCompany(co)
+    local q=service:offer(co.id)
     if not q then return home() end
-    local labels={Payday="Payday",Bank="Bank"}
     local formattedFee=tostring(q.fee):reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,","")
     local quote=dialog.quote:gsub("{fee}",formattedFee):gsub("{currency}","BuckMe")
-    ui("quote",picked.name.." / "..labels[picked.category]..". "..quote.." Preview: no real debit.",{
+    ui("quote",co.name.." - all branches. "..quote.." Preview: no real debit.",{
         row("Accept preview",function()
             local ok=service:accept()
             if ok then
-                -- Reset both sampling baselines; time before payment is not preparation time.
                 lastEpoch,lastReal=nil,nil
                 updateBadge()
-                vh.log(string.format("P4sc4l: preparation started: %.0f game min, %.0f gameplay sec minimum.",service.s.remaining,service.s.preparationRealRemaining))
+                vh.log(string.format("P4sc4l: preparation started for %s: %.0f game min, %.0f gameplay sec minimum.",q.company,service.s.remaining,service.s.preparationRealRemaining))
             end
             ui("result",ok and dialog.accepted or "Preview funds exhausted. No actual BuckMe charged.",{row("Back",home)})
         end),
         row("Decline",function() service:decline(); home() end)
+    })
+end
+chooseCompany=function(category,start)
+    local companies=service:companies(category)
+    local options={}
+    start=start or 1
+    -- Five default companies fit; keep extended catalogues navigable.
+    local limit=#companies<=5 and 5 or 3
+    for i=start,math.min(start+limit-1,#companies) do
+        local co=companies[i]
+        options[#options+1]=row(co.name,function() offerCompany(co) end)
+    end
+    if start>1 then options[#options+1]=row("Previous",function() chooseCompany(category,start-limit) end) end
+    if start+limit<=#companies then options[#options+1]=row("Next",function() chooseCompany(category,start+limit) end) end
+    options[#options+1]=row("Back",chooseCategory)
+    ui("companies",category=="Bank" and "Which banking company?" or "Which payday loan company?",options)
+end
+chooseCategory=function()
+    ui("category","Which company should I look into?",{
+        row("Banks",function() chooseCompany("Bank") end),
+        row("Payday loans",function() chooseCompany("Payday") end),
+        row("Other business",function()
+            service:decline()
+            ui("refused",dialog.unsupportedTarget,{row("Back",chooseCategory)})
+        end),
+        row("Back",home)
     })
 end
 local function checking()
@@ -225,23 +178,31 @@ inbox=function()
     ui("inbox",service.s.inbox and dialog.ready or "No messages.",{row("Back",home)})
 end
 home=function()
-    clearMarkers(); waypointStart=nil
     local s=service.s
     if not unlocked() then return ui("home","Contact locked.",{row("Close",close)}) end
     if s.phase=="available" then
         ui("home","BuckMe checking: "..checking()..". Preview only: no real charge.",{
-            row("Select target on map",startMap),row("Inbox",inbox),row("Close",close)})
+            row("Select company",chooseCategory),row("Inbox",inbox),row("Close",close)})
     elseif s.phase=="armed" then
-        ui("home","Preview assignment ready. Test uses a synthetic alarm only.",{
-            row("Test alarm",function()
-                if service:preview_alarm(s.location) then
-                    lastEpoch,lastReal=nil,nil
-                    ui("result","Synthetic effect active. Real game alarms unchanged.",{row("Back",home)})
+        local co=service:company(s.company)
+        local diagnostic=co and #co.nativeLocationHashes>0 and config.nativeAlarmDiagnostics==true
+        ui("home",companyName(s.company).." ready. "..(diagnostic and "Native alarm observation only." or "Native alarm delay unavailable."),{
+            row("Test company window",function()
+                local seconds,started=service:preview_alarm(s.company)
+                if seconds then
+                    if started then lastEpoch,lastReal=nil,nil end
+                    ui("result","Preview window active. Real game alarms unchanged.",{row("Back",home)})
                 end
+            end),row("Inbox",inbox),row("Close",close)})
+    elseif s.phase=="effect" then
+        ui("home",companyName(s.company).." preview window: "..math.ceil(s.remaining).." sec left. All branches share it.",{
+            row("Test another branch",function()
+                local seconds=service:preview_alarm(s.company)
+                if seconds then ui("result","Same window: "..math.ceil(seconds).." sec left. Timer was not reset.",{row("Back",home)}) end
             end),row("Inbox",inbox),row("Close",close)})
     else
         local message=s.phase=="cooldown" and dialog.cooldown or dialog.busy
-        if s.phase=="preparing" then message=message.." "..math.ceil(s.remaining).." game min; at least "..math.ceil(s.preparationRealRemaining).." gameplay sec left." end
+        if s.phase=="preparing" then message=companyName(s.company)..". "..message.." "..math.ceil(s.remaining).." game min; at least "..math.ceil(s.preparationRealRemaining).." gameplay sec left." end
         ui("home",message.." ("..s.phase..")",{row("Inbox",inbox),row("Close",close)})
     end
 end
@@ -261,10 +222,7 @@ end
 local function open()
     if not attached or not unlocked() then return end
     chosen=true; waitRelease=true
-    if page=="map" and waypointStart then
-        -- Returning from the actual pause map reads the player's waypoint.
-        chooseLocation()
-    else home() end
+    home()
 end
 vh.on("phone_select",function(_,event)
     if event.focused==APP and event.item==0xE15DE0A1 and not chosen then open() end
@@ -300,7 +258,7 @@ vh.on_frame(function()
         if input.up and not padWas.up then cursor=(cursor-2)%#rows+1; dirty=true
         elseif input.down and not padWas.down then cursor=cursor%#rows+1; dirty=true
         elseif input.back and not padWas.back then
-            if page=="map" then close() elseif page=="home" then close() else service:decline(); home() end
+            if page=="home" then close() else service:decline(); home() end
         elseif input.accept and not padWas.accept then
             local selected=rows[cursor]; if selected then selected.action() end
         end
@@ -326,6 +284,9 @@ vh.every(1000,function()
             if event then
                 if event=="ready" then updateBadge(); vh.log("P4sc4l: ready message queued.") end
                 if chosen and page=="home" then home() end
+            elseif chosen and page=="home" and (phase=="preparing" or phase=="effect") then
+                -- Refresh the countdown at one Hz without moving the player's cursor.
+                local previous=cursor;home();cursor=math.min(previous,#rows)
             end
             if not lastSave or real-lastSave>=10000 or real<lastSave then
                 if service.s.phase~="available" then service:save() end
@@ -333,6 +294,11 @@ vh.every(1000,function()
             end
         else lastEpoch,lastReal=nil,nil end
     else lastEpoch,lastReal=nil,nil end
+    -- Observe actual alarm state only while waiting for the selected company.
+    -- A rising alarm state is already too late to defer it; don't consume the job.
+    if config.nativeAlarmDiagnostics==true and service.s.phase=="armed" then
+        probe:poll(service:company(service.s.company))
+    else probe:poll(nil) end
     -- A native card is only requested in free roam, not while the phone/pause UI is active.
     -- API success means queued, not guaranteed displayed. Keep inbox and badge as fallbacks.
     if not service.s.cardPending then return end
@@ -349,9 +315,9 @@ vh.every(1000,function()
     end
 end)
 vh.on_unload(function()
-    service:save(); clearMarkers(); hide()
+    service:save(); hide()
     if contentLayer then vh.layer_free(contentLayer) end
     if titleLayer then vh.layer_free(titleLayer) end
     if attached then vh.phone_app_remove(APP) end
 end)
-vh.log("P4sc4l v0.5.2: phone screen preview; native waypoint flow; no real debit or alarm hook.")
+vh.log("P4sc4l v0.6.0: company-wide preview; native alarm observation only; no real debit or alarm deferral.")

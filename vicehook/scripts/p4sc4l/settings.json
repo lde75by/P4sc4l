@@ -9,106 +9,69 @@
   "dialogueLanguage": "en",
   "nativeHomeIcon": "auto",
   "previewBalance": 50000,
-  "locations": [
+  "minPreparationRealSeconds": 60,
+  "companies": [
     {
-      "id": "payday-la-perle",
-      "name": "Quick Buck - La Perle",
-      "category": "Payday",
-      "x": -624,
-      "y": 1640
-    },
-    {
-      "id": "payday-little-cuba",
-      "name": "Payday Loans - Little Cuba",
-      "category": "Payday",
-      "x": -1297,
-      "y": 448
-    },
-    {
-      "id": "payday-rockridge",
-      "name": "Payday Loans - Rockridge",
-      "category": "Payday",
-      "x": -1155,
-      "y": 1010
-    },
-    {
-      "id": "payday-southside",
-      "name": "Payday Loans - Southside",
-      "category": "Payday",
-      "x": -1658,
-      "y": -2046
-    },
-    {
-      "id": "payday-hamlet",
-      "name": "Quick Buck - Hamlet",
-      "category": "Payday",
-      "x": -2548,
-      "y": -3642
-    },
-    {
-      "id": "bank-washington",
-      "name": "Fleeca - Washington Beach",
+      "id": "lombank",
+      "name": "Lombank",
       "category": "Bank",
-      "x": 1510,
-      "y": 1827
+      "nativeLocationHashes": [
+        "77F7D5B4"
+      ]
     },
     {
-      "id": "bank-ocean",
-      "name": "Fleeca - Ocean Beach",
+      "id": "fleeca",
+      "name": "Fleeca",
       "category": "Bank",
-      "x": 1798,
-      "y": 516
+      "nativeLocationHashes": []
     },
     {
-      "id": "bank-tequesta",
-      "name": "Fleeca - Tequesta",
+      "id": "shorefront",
+      "name": "ShoreFront",
       "category": "Bank",
-      "x": -940,
-      "y": -1086
+      "nativeLocationHashes": []
     },
     {
-      "id": "bank-ambrosia",
-      "name": "ShoreFront - Ambrosia",
+      "id": "gibson",
+      "name": "Gibson Brothers Bank",
       "category": "Bank",
-      "x": -2764,
-      "y": 4377
+      "nativeLocationHashes": []
     },
     {
-      "id": "jeweler-covgari",
-      "name": "Covgari",
-      "category": "HighEndJeweler",
-      "x": -311,
-      "y": 2308
+      "id": "druthers",
+      "name": "Druthers State Bank",
+      "category": "Bank",
+      "nativeLocationHashes": []
     },
     {
-      "id": "jeweler-roval",
-      "name": "Roval Jewelry",
-      "category": "HighEndJeweler",
-      "x": -335,
-      "y": 2263
+      "id": "quick-buck",
+      "name": "Quick Buck",
+      "category": "Payday",
+      "nativeLocationHashes": []
     },
     {
-      "id": "jeweler-blanc",
-      "name": "Blanc & Giroux",
-      "category": "HighEndJeweler",
-      "x": -287,
-      "y": 2227
+      "id": "payday-loans",
+      "name": "Payday Loans Store",
+      "category": "Payday",
+      "nativeLocationHashes": []
     },
     {
-      "id": "jeweler-richardson",
-      "name": "Richardson Jewelry & Diamonds",
-      "category": "HighEndJeweler",
-      "x": -690,
-      "y": -100
-    },
-    {
-      "id": "jeweler-icegem",
-      "name": "ICEGEM Diamonds & Watches",
-      "category": "HighEndJeweler",
-      "x": -622,
-      "y": -169
+      "id": "cash-flow",
+      "name": "Cash Flow",
+      "category": "Payday",
+      "nativeLocationHashes": []
     }
   ],
-  "minPreparationRealSeconds": 60,
-  "targetRadius": 40
+  "legacyCompanies": {
+    "payday-la-perle": "quick-buck",
+    "payday-hamlet": "quick-buck",
+    "payday-little-cuba": "payday-loans",
+    "payday-rockridge": "payday-loans",
+    "payday-southside": "payday-loans",
+    "bank-washington": "fleeca",
+    "bank-ocean": "fleeca",
+    "bank-tequesta": "fleeca",
+    "bank-ambrosia": "shorefront"
+  },
+  "nativeAlarmDiagnostics": true
 }
