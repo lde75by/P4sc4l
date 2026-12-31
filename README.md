@@ -1,8 +1,8 @@
 # P4sc4l
 
-## ViceHook v0.2 integration preview
+## ViceHook v0.3 integration preview
 
-New: [install the ViceHook Lua preview](vicehook/README.md) (no compiler required). It uses the documented phone app, alert, text-card, marker, clock and persistence APIs. Actual game money and alarm modifications are pending. [Research and technical limitations](docs/VICEHOOK_RESEARCH.md). Five offline Lua tests passed; in-game compatibility is unverified.
+New: [install the ViceHook Lua preview](vicehook/README.md) (no compiler required). It uses the documented phone screen, waypoint, text-card, marker, clock and persistence APIs. Actual game money and alarm modifications are pending. [Research and technical limitations](docs/VICEHOOK_RESEARCH.md). Five offline Lua tests passed; in-game compatibility is unverified.
 
 ## Original C# v0.1.0 prototype
 

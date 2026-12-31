@@ -1,5 +1,4 @@
--- ViceHook 0.33+ API; tested against an offline mock, not yet in GTA VI.
--- Preview uses a private fake balance and explicit synthetic alarm events only.
+-- ViceHook phone-screen integration preview. No native money or alarm mutation.
 local Core=require("core")
 local function json(name)
     local data,why=vh.json.decode(assert(vh.read_file(name),"Missing "..name))
@@ -10,12 +9,21 @@ Core.validate(config)
 local dialog=json("dialogue."..config.dialogueLanguage..".json")
 local STORAGE="p4sc4l_preview_v1"
 local service=Core.new(config,vh.store.get(STORAGE,nil),function(s) vh.store.set(STORAGE,s) end)
+-- One-time migration: an armed assignment from v0.2 gets its native card retried.
+if service.s.phase=="armed" and service.s.inbox and service.s.unread==nil then
+    service.s.unread=true; service.s.cardPending=true; service:save()
+end
 local APP=vh.joaat("p4sc4l_preview")
-local ICON=0x7F76BAFA77B67264 -- Documented generic phone placeholder.
-local attached=false
-local alert, callback, markers, layer=nil,nil,{},nil
-local lastEpoch,lastReal,lastSave
-local activeLayer=false
+local ICON=0x7F76BAFA77B67264
+local attached,chosen=false,false
+local titleLayer,contentLayer,visible=nil,nil,nil
+local page,rows,cursor,body="home",{},1,""
+local category,waypointStart,mapSeen=nil,nil,false
+local markers={}
+local lastEpoch,lastReal,lastSave,lastCardAttempt
+local padWas={}
+local waitRelease=false
+local dirty=true
 local function unlocked()
     return config.unlockMode=="Immediate" or vh.store.get("mission_unlocked",false)==true
 end
@@ -26,72 +34,150 @@ local function clearMarkers()
 end
 local function showMarkers(locations)
     clearMarkers()
-    -- Actual map markers only for coordinates explicitly provided by a tester.
     for _,loc in ipairs(locations) do
         if loc.x and loc.y and loc.z then
             local marker=vh.marker_add({x=loc.x,y=loc.y,z=loc.z},"objective")
-            if marker then markers[#markers+1]=marker; vh.marker_name(marker,loc.name) end
+            if marker then markers[#markers+1]=marker end
         end
     end
 end
-local function ask(body,buttons,fn)
-    if alert then vh.alert.close(alert) end
-    alert,callback=nil,nil
-    local id,why=vh.alert.open("P4sc4l — PREVIEW",body,buttons)
-    if not id then note("Could not open dialogue: "..tostring(why)); clearMarkers(); return end
-    alert,callback=id,fn
+local function updateBadge()
+    if attached then vh.phone_app_badge(APP,service.s.unread==true) end
 end
-local home
-local function locationPage(category,locations,index)
-    local loc=locations[index]
-    if not loc then clearMarkers(); note("No configured preview locations."); return end
-    ask("Demo location: "..loc.name.."\nSelect this marker in the preview list. Native map selection is pending.",
-        {"Select","Next","Back"},function(slot)
-        if slot==1 then
-            clearMarkers()
-            local q=service:offer(category,loc.id)
-            if not q then return note("Assignment unavailable.") end
-            local body=dialog.quote:gsub("{fee}",tostring(q.fee)):gsub("{currency}","SIMULATED BuckMe")
-            ask(body.."\nNo actual GTA money will be charged.",{"Accept (preview)","Decline"},function(choice)
-                if choice==1 then
-                    if service:accept() then note(dialog.accepted) else note(dialog.insufficientFunds) end
-                else service:decline(); note(dialog.declined) end
-            end)
-        elseif slot==2 then locationPage(category,locations,index%#locations+1)
-        else clearMarkers(); home() end
-    end)
+-- Deliberately distinct phone UI; layers use normalized coordinates on the phone itself.
+local COLORS={bg=0x141C25FF,header=0x1C3340FF,accent=0x58CFACFF,text=0xF5F7FAFF,muted=0xA6B8C6FF,row=0x22313FFF,selected=0x345E59FF}
+local function wrap(text,max)
+    local out={}
+    for line in (text.."\n"):gmatch("(.-)\n") do
+        local current=""
+        for word in line:gmatch("%S+") do
+            if #current+#word+1>max and current~="" then out[#out+1]=current; current=word
+            else current=current=="" and word or current.." "..word end
+        end
+        out[#out+1]=current
+    end
+    return out
 end
-local function categories()
-    ask(dialog.greeting,{"Banks","Paydays","High-end jewelers","Back"},function(slot)
-        if slot==4 then return home() end
-        local category=Core.categories[slot]
-        if not category then return end
-        local locations=service:locations(category)
-        showMarkers(locations)
-        locationPage(category,locations,1)
+local function record(draw)
+    local layer=vh.layer_begin(); draw(); vh.layer_end(); return layer
+end
+local function render()
+    local nextLayer=record(function()
+        vh.draw.rect(0,0,1,1,COLORS.bg)
+        vh.draw.rect(0,0,1,0.15,COLORS.header)
+        vh.draw.text("P4sc4l",0.07,0.047,0.055,COLORS.text)
+        vh.draw.text("PREVIEW",0.92,0.105,0.023,COLORS.accent,2)
+        local y=0.185
+        for _,line in ipairs(wrap(body,32)) do
+            if y>0.48 then break end
+            vh.draw.text(line,0.075,y,0.029,COLORS.text)
+            y=y+0.043
+        end
+        y=math.max(y+0.025,0.37)
+        for i,row in ipairs(rows) do
+            vh.draw.rect(0.055,y,0.89,0.082,i==cursor and COLORS.selected or COLORS.row)
+            vh.draw.text(row.label,0.09,y+0.025,0.029,i==cursor and COLORS.accent or COLORS.text)
+            y=y+0.095
+        end
+        vh.draw.text("UP/DOWN  ENTER  BACK",0.5,0.95,0.022,COLORS.muted,1)
     end)
+    local prev=contentLayer
+    contentLayer=nextLayer
+    dirty=false
+    if chosen and vh.phone.show(nextLayer)==true then visible=nextLayer end
+    if prev and prev~=visible then vh.layer_free(prev) end
+end
+local function ui(name,text,options)
+    page,body,rows,cursor,dirty=name,text,options,1,true
+end
+local function row(label,fn) return {label=label,action=fn} end
+local function hide()
+    if visible then vh.phone.hide(); visible=nil end
+end
+local function close()
+    chosen=false; hide()
+    if page~="map" then service:decline(); clearMarkers(); page="home" end
+end
+local home, categories, inbox, chooseLocation
+local function waypoint()
+    local ok,active=pcall(vh.native,"HUD::IS_WAYPOINT_ACTIVE")
+    if not ok or not active then return nil end
+    local ok2,pos=pcall(vh.native,"MAP::_GET_WAYPOINT_COORDS")
+    if not ok2 or type(pos)~="table" or type(pos.x)~="number" or type(pos.y)~="number" then return nil end
+    return {x=pos.x,y=pos.y}
+end
+local function same(a,b)
+    return a and b and math.abs(a.x-b.x)<1 and math.abs(a.y-b.y)<1
+end
+local function mapPage()
+    ui("map","Close the phone. Open the game map and set a NEW waypoint. Reopen this app to confirm.",{
+        row("Use new waypoint",function() chooseLocation() end),
+        row("Cancel",function() clearMarkers(); category=nil; categories() end)
+    })
+end
+chooseLocation=function()
+    local point=waypoint()
+    if not mapSeen or not point or same(point,waypointStart) then
+        return ui("map","No new waypoint detected. Open the map, set a different waypoint, then return.",{
+            row("Check waypoint",chooseLocation),row("Cancel",function() clearMarkers(); category=nil; categories() end)})
+    end
+    local candidates=service:locations(category)
+    local picked,dist
+    for _,loc in ipairs(candidates) do
+        if loc.x and loc.y then
+            local d=(loc.x-point.x)^2+(loc.y-point.y)^2
+            if not dist or d<dist then picked,dist=loc,d end
+        end
+    end
+    if picked and dist>100^2 then
+        return ui("map","Waypoint is not near an eligible preview marker. Select a marked location on the map.",{
+            row("Check waypoint",chooseLocation),row("Cancel",function() clearMarkers(); category=nil; categories() end)})
+    end
+    -- Without a verified business catalogue, the explicit preview accepts a waypoint
+    -- for a synthetic category only. This never identifies actual businesses.
+    if not picked then
+        for _,loc in ipairs(candidates) do if not loc.x then picked=loc; break end end
+    end
+    if not picked then return ui("map","No configured locations in this category.",{row("Back",categories)}) end
+    clearMarkers()
+    local q=service:offer(category,picked.id)
+    if not q then return home() end
+    local quote=dialog.quote:gsub("{fee}",tostring(q.fee)):gsub("{currency}","demo BuckMe")
+    ui("quote",picked.name.." (preview). "..quote.." No real game debit.",{
+        row("Accept preview",function()
+            local ok=service:accept()
+            ui("result",ok and dialog.accepted or dialog.insufficientFunds,{row("Back",home)})
+        end),
+        row("Decline",function() service:decline(); home() end)
+    })
+end
+categories=function()
+    ui("category",dialog.greeting,{
+        row("Banks",function() category="Bank"; waypointStart=waypoint(); mapSeen=false; showMarkers(service:locations(category)); mapPage() end),
+        row("Paydays",function() category="Payday"; waypointStart=waypoint(); mapSeen=false; showMarkers(service:locations(category)); mapPage() end),
+        row("High-end jewelers",function() category="HighEndJeweler"; waypointStart=waypoint(); mapSeen=false; showMarkers(service:locations(category)); mapPage() end),
+        row("Back",home)
+    })
+end
+inbox=function()
+    service.s.unread=false; service:save(); updateBadge()
+    ui("inbox",service.s.inbox and dialog.ready or "No messages.",{row("Back",home)})
 end
 home=function()
-    if not unlocked() then return note("Contact locked.") end
+    clearMarkers(); category=nil
     local s=service.s
+    if not unlocked() then return ui("home","Contact locked.",{row("Close",close)}) end
     if s.phase=="available" then
-        ask("Integration preview. No actual payments or alarm effects.\nDemo balance: "..s.balance,
-            {"Call","Text","Inbox","Back"},function(slot)
-                if slot==1 or slot==2 then categories()
-                elseif slot==3 then ask(s.inbox and dialog.ready or "No messages.",{"Back"},home) end
-            end)
+        ui("home","Demo balance: "..s.balance..". No real payment or alarm changes.",{
+            row("Call",categories),row("Text",categories),row("Inbox",inbox),row("Close",close)})
     elseif s.phase=="armed" then
-        ask("Preview assignment ready. Trigger a synthetic alarm to test the lifecycle. No game alarm will change.",
-            {"Test alarm","Inbox","Back"},function(slot)
-                if slot==1 then
-                    if service:preview_alarm(s.location) then note("Synthetic effect started.") end
-                elseif slot==2 then ask(dialog.ready,{"Back"},home) end
-            end)
+        ui("home","Preview assignment ready. Test uses a synthetic alarm only.",{
+            row("Test alarm",function()
+                if service:preview_alarm(s.location) then ui("result","Synthetic effect active. Real game alarms unchanged.",{row("Back",home)}) end
+            end),row("Inbox",inbox),row("Close",close)})
     else
         local message=s.phase=="cooldown" and dialog.cooldown or dialog.busy
-        ask(message.."\nPreview only: "..s.phase,{"Inbox","Back"},function(slot)
-            if slot==1 then ask(s.inbox and dialog.ready or "No messages.",{"Back"},home) end
-        end)
+        ui("home",message.." ("..s.phase..")",{row("Inbox",inbox),row("Close",close)})
     end
 end
 local function attach()
@@ -99,63 +185,97 @@ local function attach()
     if not vh.phone_app_add(APP,ICON) then return end
     attached=true
     vh.phone.selected_app()
-    layer=vh.layer_begin()
-    vh.draw.rect(0.20,0.84,0.60,0.07,0x151A23F0)
-    vh.draw.text("P4sc4l Preview",0.5,0.855,0.027,0xFFFFFFFF,1)
-    vh.layer_end()
-    vh.log("P4sc4l: phone preview registered.")
+    titleLayer=record(function()
+        vh.draw.rect(0.20,0.84,0.60,0.07,0x151A23F0)
+        vh.draw.text("P4sc4l",0.5,0.855,0.027,0xFFFFFFFF,1)
+    end)
+    updateBadge()
+    vh.log("P4sc4l: phone screen registered.")
+end
+local function open()
+    if not attached or not unlocked() then return end
+    chosen=true; waitRelease=true
+    if page=="map" and category then
+        -- Returning from the actual pause map reads the player's waypoint.
+        if mapSeen and waypoint() and not same(waypoint(),waypointStart) then chooseLocation() else mapPage() end
+    else home() end
 end
 vh.on("phone_select",function(_,event)
-    if attached and event.focused==APP and event.item==0xE15DE0A1 then home() end
+    if event.focused==APP and event.item==0xE15DE0A1 and not chosen then open() end
 end)
--- F9 fallback is independent of ViceMenu and lets players test an unavailable phone tile.
-vh.hotkey("F9",home)
 vh.on_frame(function()
-    if alert then
-        local slot=vh.alert.poll(alert)
-        if slot==nil then
-            alert,callback=nil,nil; clearMarkers()
-        elseif slot>0 then
-            local fn=callback
-            vh.alert.close(alert); alert,callback=nil,nil
-            if fn then fn(slot) end
+    local focused=attached and vh.phone.is_open() and vh.phone.selected_app()==APP
+    if page=="map" then
+        local state=vh.game_state()
+        if state and state.map==true then mapSeen=true end
+    end
+    if not focused then
+        if chosen then close() else hide() end
+        return
+    end
+    if not chosen then
+        if visible~=titleLayer and vh.phone.show(titleLayer)==true then visible=titleLayer end
+        return
+    end
+    local pad=vh.pad() or {}
+    local function held(key,p) return vh.key_down(key) or pad[p] end
+    local input={up=held("UP","up"),down=held("DOWN","down"),accept=held("ENTER","a"),back=held("BACK","b")}
+    -- Consume only app navigation keys; leave pause/start and other game controls alone.
+    for _,key in ipairs({"UP","DOWN","ENTER","BACK"}) do vh.block_input(key) end
+    vh.block_pad("up","down","a","b")
+    if waitRelease then
+        if not input.accept and not input.back then waitRelease=false end
+    else
+        if input.up and not padWas.up then cursor=(cursor-2)%#rows+1; dirty=true
+        elseif input.down and not padWas.down then cursor=cursor%#rows+1; dirty=true
+        elseif input.back and not padWas.back then
+            if page=="map" then close() elseif page=="home" then close() else service:decline(); home() end
+        elseif input.accept and not padWas.accept then
+            local selected=rows[cursor]; if selected then selected.action() end
         end
     end
-    if attached and layer then
-        local focused=vh.phone.is_open() and vh.phone.selected_app()==APP and not alert
-        if focused and not activeLayer then activeLayer=vh.phone.show(layer)==true
-        elseif not focused and activeLayer then vh.phone.hide(); activeLayer=false end
-    end
+    padWas=input
+    if chosen and dirty then render()
+    elseif chosen and visible~=contentLayer and vh.phone.show(contentLayer)==true then visible=contentLayer end
 end)
--- The documented in-game epoch is distinct from the pause-aware millisecond clock.
--- Sample at 1 Hz; do not credit time across reloads or backwards clock changes.
+-- No F9 binding: VODKA Continued uses it for the performance panel.
 vh.every(1000,function()
     attach()
     local epoch=vh.native("CLOCK::VI_GET_CLOCK_EPOCH_SECONDS")
     local real=vh.game_time()
-    if type(epoch)~="number" or type(real)~="number" then lastEpoch,lastReal=nil,nil; return end
-    local dm=lastEpoch and math.max(0,(epoch-lastEpoch)/60) or 0
-    local ds=lastReal and math.max(0,(real-lastReal)/1000) or 0
-    -- Drop implausible jumps caused by load or changing the clock with other mods.
-    if dm>120 then dm=0 end
-    if ds>10 then ds=0 end
-    lastEpoch,lastReal=epoch,real
-    local event=service:advance(dm,ds)
-    if event=="ready" then
-        local card=vh.phone.text("P4sc4l",dialog.ready,{seconds=10})
-        if not card then note(dialog.ready) end
-    elseif event=="effect_finished" then note("Synthetic effect finished. Standard game alarms were never changed.") end
-    if not lastSave or real-lastSave>=10000 or real<lastSave then
-        if service.s.phase~="available" then service:save() end
-        lastSave=real
+    if type(epoch)=="number" and type(real)=="number" then
+        local dm=lastEpoch and math.max(0,(epoch-lastEpoch)/60) or 0
+        local ds=lastReal and math.max(0,(real-lastReal)/1000) or 0
+        if dm>120 then dm=0 end; if ds>10 then ds=0 end
+        lastEpoch,lastReal=epoch,real
+        local event=service:advance(dm,ds)
+        if event then
+            if event=="ready" then updateBadge(); vh.log("P4sc4l: ready message queued.") end
+            if chosen and page=="home" then home() end
+        end
+        if not lastSave or real-lastSave>=10000 or real<lastSave then
+            if service.s.phase~="available" then service:save() end
+            lastSave=real
+        end
+    else lastEpoch,lastReal=nil,nil end
+    -- A native card is only requested in free roam, not while the phone/pause UI is active.
+    -- API success means queued, not guaranteed displayed. Keep inbox and badge as fallbacks.
+    local state=vh.game_state()
+    local now=vh.ticks()
+    if service.s.cardPending and state and state.free==true and not vh.phone.is_open()
+        and (not lastCardAttempt or now-lastCardAttempt>=5000) then
+        lastCardAttempt=now
+        local id,why=vh.phone.text("P4sc4l",dialog.ready,{seconds=15})
+        if id then
+            service.s.cardPending=false; service:save()
+            vh.log("P4sc4l: native text card queued, id="..tostring(id))
+        else vh.log("P4sc4l: native card unavailable: "..tostring(why)) end
     end
 end)
 vh.on_unload(function()
-    service:save()
-    clearMarkers()
-    if alert then vh.alert.close(alert) end
-    if activeLayer then vh.phone.hide() end
-    if layer then vh.layer_free(layer) end
+    service:save(); clearMarkers(); hide()
+    if contentLayer then vh.layer_free(contentLayer) end
+    if titleLayer then vh.layer_free(titleLayer) end
     if attached then vh.phone_app_remove(APP) end
 end)
-vh.log("P4sc4l v0.2.0: PREVIEW ONLY; F9 or phone app. No native debit or alarm hook.")
+vh.log("P4sc4l v0.3.0: phone screen preview; native waypoint flow; no real debit or alarm hook.")

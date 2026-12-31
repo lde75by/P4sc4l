@@ -68,7 +68,7 @@ function M.new(c, saved, persist, rng)
         if not q or self.s.phase ~= "available" or self.s.balance < q.fee then return false end
         self.s = {phase="preparing", balance=self.s.balance-q.fee, location=q.location,
             remaining=rng(c.minPreparationGameMinutes,c.maxPreparationGameMinutes),
-            delay=rng(c.minDelayRealSeconds,c.maxDelayRealSeconds), inbox=self.s.inbox}
+            delay=rng(c.minDelayRealSeconds,c.maxDelayRealSeconds), inbox=self.s.inbox, unread=self.s.unread, cardPending=self.s.cardPending}
         self:save()
         return true
     end
@@ -85,17 +85,17 @@ function M.new(c, saved, persist, rng)
         local old=s.phase
         if old=="preparing" then
             s.remaining=math.max(0,s.remaining-gameMinutes)
-            if s.remaining==0 then s.phase="armed"; s.inbox=true; self:save(); return "ready" end
+            if s.remaining==0 then s.phase="armed"; s.inbox=true; s.unread=true; s.cardPending=true; self:save(); return "ready" end
         elseif old=="effect" then
             s.remaining=math.max(0,s.remaining-realSeconds)
             if s.remaining==0 then
-                self.s={phase="cooldown",balance=s.balance,remaining=c.cooldownGameMinutes,inbox=s.inbox}
+                self.s={phase="cooldown",balance=s.balance,remaining=c.cooldownGameMinutes,inbox=s.inbox,unread=s.unread,cardPending=s.cardPending}
                 self:save(); return "effect_finished"
             end
         elseif old=="cooldown" then
             s.remaining=math.max(0,s.remaining-gameMinutes)
             if s.remaining==0 then
-                self.s={phase="available",balance=s.balance,inbox=s.inbox}
+                self.s={phase="available",balance=s.balance,inbox=s.inbox,unread=s.unread,cardPending=s.cardPending}
                 self:save(); return "available"
             end
         end

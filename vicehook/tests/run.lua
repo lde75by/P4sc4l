@@ -40,10 +40,14 @@ tests["reload and minimum cooldown"]=function()
     local bad={}; for k,v in pairs(c) do bad[k]=v end; bad.cooldownGameMinutes=299
     assert(not pcall(Core.validate,bad))
 end
-tests["ViceHook mock phone lifecycle"]=function()
-    local timer,frame,unload,events,hotkey
-    local stored,card,alert,selected,registered=nil,nil,nil,0,false
-    local epoch,real=0,0
+tests["ViceHook mock phone screen, map and native card"]=function()
+    local timer,frame,unload,events
+    local stored,card,registered=nil,nil,false
+    local epoch,real,layer=0,0,0
+    local phoneOpen,mapOpen=false,false
+    local keys,point={},nil
+    local badge=false
+    local drawn={}
     events={}
     vh={
         json={decode=function(x) if x=="settings.json" then return c else return d end end},
@@ -52,28 +56,42 @@ tests["ViceHook mock phone lifecycle"]=function()
             set=function(_,s)stored=s end},
         joaat=function()return 123 end,log=function()end,notify=function()end,
         phone_app_add=function()registered=true;return true end,phone_app_remove=function()registered=false end,
-        phone={selected_app=function()return 123 end,is_open=function()return false end,show=function()return true end,hide=function()end,
+        phone_app_badge=function(_,value)badge=value end,
+        phone={selected_app=function()return 123 end,is_open=function()return phoneOpen end,show=function()return true end,hide=function()end,
             text=function(sender,message)card=message;return 7 end},
         marker_add=function()return 4 end,marker_name=function()end,marker_remove=function()end,
-        layer_begin=function()return 1 end,layer_end=function()end,layer_free=function()end,
-        draw={rect=function()end,text=function()end},
-        alert={open=function(_,body,buttons)alert={body=body,buttons=buttons};return 1 end,
-            close=function()alert=nil end,poll=function()local v=selected;selected=0;return v end},
+        layer_begin=function()layer=layer+1;drawn={};return layer end,layer_end=function()end,layer_free=function()end,
+        draw={rect=function()end,text=function(text)drawn[#drawn+1]=text end},
+        pad=function()return {} end,key_down=function(k)return keys[k] or false end,
+        block_input=function()end,block_pad=function()end,
+        game_state=function()return {free=not phoneOpen and not mapOpen,map=mapOpen} end,
         on=function(name,fn)events[name]=fn end,on_frame=function(fn)frame=fn end,
-        on_unload=function(fn)unload=fn end,hotkey=function(_,fn)hotkey=fn end,
-        every=function(_,fn)timer=fn end,native=function(name)eq(name,"CLOCK::VI_GET_CLOCK_EPOCH_SECONDS");return epoch end,
-        game_time=function()return real end
+        on_unload=function(fn)unload=fn end,
+        every=function(_,fn)timer=fn end,native=function(name)
+            if name=="CLOCK::VI_GET_CLOCK_EPOCH_SECONDS" then return epoch
+            elseif name=="HUD::IS_WAYPOINT_ACTIVE" then return point~=nil
+            elseif name=="MAP::_GET_WAYPOINT_COORDS" then return point end
+            error("Unexpected native "..name)
+        end,
+        game_time=function()return real end,ticks=function()return real end
     }
     dofile("vicehook/scripts/p4sc4l/main.lua")
     timer(); assert(registered)
-    events.phone_select(nil,{focused=123,item=0xE15DE0A1}); eq(alert.buttons[1],"Call")
-    local function choose(n)selected=n;frame()end
-    choose(1); eq(alert.buttons[1],"Banks"); choose(1); choose(1)
-    assert(alert.body:find("No actual GTA money",1,true)); choose(1)
+    local function open()
+        phoneOpen=true; events.phone_select(nil,{focused=123,item=0xE15DE0A1}); frame()
+    end
+    local function press(k) keys[k]=true;frame();keys[k]=false;frame() end
+    open(); press("ENTER"); press("ENTER") -- call, choose Bank
+    phoneOpen=false; frame(); mapOpen=true; frame()
+    point={x=10,y=20}; mapOpen=false; frame(); open()
+    press("ENTER") -- accept preview quote after returning from map
     eq(stored.phase,"preparing")
-    epoch=3600; real=1000; timer(); eq(stored.phase,"armed"); eq(card,d.ready)
-    hotkey(); choose(1); eq(stored.phase,"effect")
-    for i=1,301 do real=real+1000; timer() end
+    epoch=3600; real=1000; timer(); eq(stored.phase,"armed")
+    eq(card,nil); assert(badge) -- phone open: queue card, do not request it prematurely
+    phoneOpen=false; frame(); real=2000; timer(); eq(card,d.ready)
+    assert(not stored.cardPending)
+    open(); press("ENTER"); eq(stored.phase,"effect")
+    for i=1,301 do real=real+1000;timer() end
     eq(stored.phase,"cooldown")
     unload(); assert(not registered)
 end

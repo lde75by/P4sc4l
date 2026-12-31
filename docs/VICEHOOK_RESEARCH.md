@@ -36,3 +36,7 @@ First-party project docs:
 4. Bind persistence to individual native save slots, test switching protagonists and restart behavior, and implement future custom mission unlock when available.
 
 All research and integration concern fictional offline gameplay. No proprietary game files or downloaded game assets are included.
+
+## v0.3 phone and map update
+
+User verified v0.2 phone app/dialogue/payment preview under VODKA Continued / ViceHook 0.38.1; card was not visible, but inbox and simulated effect worked. Replaced full-screen alerts with a custom phone layer ([phone HUD API](https://projects.ethanaldrich.net/vicehook/wiki/lua-hud-and-phone.html)). Input uses [documented keyboard and pad functions](https://projects.ethanaldrich.net/vicehook/wiki/lua-keys-and-frames.html). The game's waypoint reader is documented in the [Lua cookbook](https://projects.ethanaldrich.net/vicehook/wiki/cookbook.html). Native map is opened by the player; a verified automatic map-open binding is still missing. Card requests are deferred until free roam, with retry on failure, logging and an unread tile badge. Native in-game validation remains necessary.
