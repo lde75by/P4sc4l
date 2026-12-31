@@ -40,13 +40,15 @@ tests["reload and minimum cooldown"]=function()
     local bad={}; for k,v in pairs(c) do bad[k]=v end; bad.cooldownGameMinutes=299
     assert(not pcall(Core.validate,bad))
 end
-local function phoneTest(custom,hasLogo)
+local function phoneTest(custom,hasLogo,scenario)
     c.nativeHomeIcon=custom
     local timer,frame,unload,events
     local stored,card,registered=nil,nil,false
     local epoch,real,layer=0,0,0
     local phoneOpen,mapOpen=false,false
     local keys,point={},nil
+    local badCoords=false
+    local logs={}
     local badge=false
     local drawn={}
     local imageCount=0
@@ -56,7 +58,7 @@ local function phoneTest(custom,hasLogo)
         read_file=function(name)return name end,
         store={get=function(k,default)if k=="p4sc4l_preview_v1" then return stored or default end return default end,
             set=function(_,s)stored=s end},
-        joaat=function()return 123 end,log=function()end,notify=function()end,
+        joaat=function()return 123 end,log=function(message)logs[#logs+1]=message end,notify=function()end,
         phone_app_add=function(_,icon)eq(icon,custom and 0x66D55E93E992F9EB or 0x7F76BAFA77B67264);registered=true;return true end,phone_app_remove=function()registered=false end,
         phone_app_badge=function(_,value)badge=value end,
         phone={selected_app=function()return 123 end,is_open=function()return phoneOpen end,show=function()return true end,hide=function()end,
@@ -74,7 +76,7 @@ local function phoneTest(custom,hasLogo)
         every=function(_,fn)timer=fn end,native=function(name)
             if name=="CLOCK::VI_GET_CLOCK_EPOCH_SECONDS" then return epoch
             elseif name=="HUD::IS_WAYPOINT_ACTIVE" then return point~=nil
-            elseif name=="MAP::_GET_WAYPOINT_COORDS" then return point end
+            elseif name=="MAP::_GET_WAYPOINT_COORDS" then if badCoords then error("test failure") end; return point end
             error("Unexpected native "..name)
         end,
         game_time=function()return real end,ticks=function()return real end
@@ -85,9 +87,23 @@ local function phoneTest(custom,hasLogo)
         phoneOpen=true; events.phone_select(nil,{focused=123,item=0xE15DE0A1}); frame()
     end
     local function press(k) keys[k]=true;frame();keys[k]=false;frame() end
+    if scenario=="stale" then point={x=1,y=2} end
     open(); press("ENTER"); press("ENTER") -- call, choose Bank
-    phoneOpen=false; frame(); mapOpen=true; frame()
-    point={x=10,y=20}; mapOpen=false; frame(); open()
+    phoneOpen=false; frame(); mapOpen=true
+    -- Some runtimes run no Lua frames while the pause map is open.
+    if scenario~="noMapFrames" then frame() end
+    if scenario~="stale" then point={x=10,y=20} end
+    if scenario=="readFailure" then badCoords=true end
+    if scenario=="noWaypoint" then point=nil end
+    mapOpen=false; frame(); open()
+    if scenario=="stale" or scenario=="readFailure" or scenario=="noWaypoint" then
+        local expected=({stale="point 1.00, 2.00",readFailure="error",noWaypoint="none"})[scenario]
+        assert(logs[#logs]:find("waypoint check: "..expected,1,true))
+        press("ENTER") -- retry must not spend any funds
+        eq(stored,nil)
+        badCoords=false; point={x=10,y=20}
+        press("ENTER") -- successful retry reaches quote
+    end
     press("ENTER") -- accept preview quote after returning from map
     eq(stored.phase,"preparing")
     epoch=3600; real=1000; timer(); eq(stored.phase,"armed")
@@ -104,6 +120,10 @@ end
 tests["ViceHook mock phone screen, map, logo and native card"]=function() phoneTest(false,true) end
 tests["Custom native home tile key"]=function() phoneTest(true,true) end
 tests["Missing logo keeps app usable"]=function() phoneTest(false,false) end
+tests["Waypoint detected without map frames"]=function() phoneTest(false,true,"noMapFrames") end
+tests["Unchanged waypoint is rejected"]=function() phoneTest(false,true,"stale") end
+tests["Native coordinate failure can be retried"]=function() phoneTest(false,true,"readFailure") end
+tests["No waypoint is rejected and retry works"]=function() phoneTest(false,true,"noWaypoint") end
 local count=0
 for name,fn in pairs(tests) do fn(); count=count+1; print("PASS "..name) end
 print(count.."/"..count.." tests passed")

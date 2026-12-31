@@ -1,8 +1,8 @@
 # P4sc4l
 
-## ViceHook v0.4 integration preview
+## ViceHook v0.4.1 integration preview
 
-New: [install the ViceHook Lua preview](vicehook/README.md) (no compiler required). It uses the documented phone screen, waypoint, text-card, marker, clock and persistence APIs. Actual game money and alarm modifications are pending. [Research and technical limitations](docs/VICEHOOK_RESEARCH.md). Seven offline Lua tests passed. The v0.3 phone screen was user-verified in-game; the v0.4 logo needs game testing. The normal update shows the original logo in the app, and the optional vicerpf package supplies the actual home tile picture.
+New: [install the ViceHook Lua preview](vicehook/README.md) (no compiler required). It uses the documented phone screen, waypoint, text-card, marker, clock and persistence APIs. Actual game money and alarm modifications are pending. [Research and technical limitations](docs/VICEHOOK_RESEARCH.md). Eleven offline Lua tests passed. The v0.3 phone screen was user-verified in-game; the selected-app logo was also user-verified; the native tile still requires its archive. v0.4.1 fixes the waypoint gate and adds native-read diagnostics; in-game verification is pending. The normal update shows the original logo in the app, and the optional vicerpf package supplies the actual home tile picture.
 
 ## Original C# v0.1.0 prototype
 

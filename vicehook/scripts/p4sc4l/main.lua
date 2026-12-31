@@ -28,7 +28,7 @@ if logo==nil then vh.log("P4sc4l: logo.png unavailable; using text-only header."
 local attached,chosen=false,false
 local titleLayer,contentLayer,visible=nil,nil,nil
 local page,rows,cursor,body="home",{},1,""
-local category,waypointStart,mapSeen=nil,nil,false
+local category,waypointStart=nil,nil
 local markers={}
 local lastEpoch,lastReal,lastSave,lastCardAttempt
 local padWas={}
@@ -112,27 +112,59 @@ local function close()
     if page~="map" then service:decline(); clearMarkers(); page="home" end
 end
 local home, categories, inbox, chooseLocation
+-- The pause-map flag is not a prerequisite: some runtimes do not dispatch
+-- Lua frames while the map is open. Compare real waypoint snapshots instead.
 local function waypoint()
     local ok,active=pcall(vh.native,"HUD::IS_WAYPOINT_ACTIVE")
-    if not ok or not active then return nil end
+    if not ok then return {status="error",detail="IS_WAYPOINT_ACTIVE: "..tostring(active)} end
+    if active==false or active==0 then return {status="none"} end
+    if active~=true and active~=1 then return {status="error",detail="Unexpected active result: "..tostring(active)} end
     local ok2,pos=pcall(vh.native,"MAP::_GET_WAYPOINT_COORDS")
-    if not ok2 or type(pos)~="table" or type(pos.x)~="number" or type(pos.y)~="number" then return nil end
-    return {x=pos.x,y=pos.y}
+    if not ok2 then return {status="error",detail="GET_WAYPOINT_COORDS: "..tostring(pos)} end
+    local function valid(n) return type(n)=="number" and n==n and math.abs(n)<1000000 end
+    if type(pos)~="table" or not valid(pos.x) or not valid(pos.y) then
+        local detail=type(pos)=="table" and (" x="..tostring(pos.x).." y="..tostring(pos.y)) or tostring(pos)
+        return {status="error",detail="Invalid coordinate result ("..type(pos)..") "..detail}
+    end
+    return {status="point",x=pos.x,y=pos.y}
+end
+local function describe(p)
+    if p.status=="point" then return string.format("point %.2f, %.2f",p.x,p.y) end
+    return p.status..(p.detail and (": "..p.detail) or "")
 end
 local function same(a,b)
-    return a and b and math.abs(a.x-b.x)<1 and math.abs(a.y-b.y)<1
+    return a.status=="point" and b.status=="point" and math.abs(a.x-b.x)<1 and math.abs(a.y-b.y)<1
 end
-local function mapPage()
-    ui("map","Close the phone. Open the game map and set a NEW waypoint. Reopen this app to confirm.",{
-        row("Use new waypoint",function() chooseLocation() end),
-        row("Cancel",function() clearMarkers(); category=nil; categories() end)
+local function cancelMap()
+    clearMarkers(); category=nil; waypointStart=nil; categories()
+end
+local function mapPage(message)
+    ui("map",message or "Close the phone. Open the map and set a NEW waypoint. Reopen this app.",{
+        row("Check waypoint",function() chooseLocation() end),
+        row("Cancel",cancelMap)
     })
+end
+local function startMap(kind)
+    category=kind
+    waypointStart=waypoint()
+    vh.log("P4sc4l: waypoint baseline: "..describe(waypointStart))
+    showMarkers(service:locations(category))
+    if waypointStart.status=="error" then
+        mapPage("Cannot read starting waypoint. Clear it on the map, then cancel and select category again.")
+    else mapPage() end
 end
 chooseLocation=function()
     local point=waypoint()
-    if not mapSeen or not point or same(point,waypointStart) then
-        return ui("map","No new waypoint detected. Open the map, set a different waypoint, then return.",{
-            row("Check waypoint",chooseLocation),row("Cancel",function() clearMarkers(); category=nil; categories() end)})
+    vh.log("P4sc4l: waypoint check: "..describe(point))
+    if not waypointStart or waypointStart.status=="error" then
+        return mapPage("Starting waypoint unknown. Clear it, cancel and select category again.")
+    end
+    if point.status=="error" then
+        return mapPage("Game waypoint read failed. Close the map fully and retry. See ViceHook.log.")
+    elseif point.status=="none" then
+        return mapPage("Game reports no active waypoint. Set a new waypoint, close the map and retry.")
+    elseif same(point,waypointStart) then
+        return mapPage("Waypoint unchanged. Set a different waypoint and try again.")
     end
     local candidates=service:locations(category)
     local picked,dist
@@ -166,9 +198,9 @@ chooseLocation=function()
 end
 categories=function()
     ui("category",dialog.greeting,{
-        row("Banks",function() category="Bank"; waypointStart=waypoint(); mapSeen=false; showMarkers(service:locations(category)); mapPage() end),
-        row("Paydays",function() category="Payday"; waypointStart=waypoint(); mapSeen=false; showMarkers(service:locations(category)); mapPage() end),
-        row("High-end jewelers",function() category="HighEndJeweler"; waypointStart=waypoint(); mapSeen=false; showMarkers(service:locations(category)); mapPage() end),
+        row("Banks",function() startMap("Bank") end),
+        row("Paydays",function() startMap("Payday") end),
+        row("High-end jewelers",function() startMap("HighEndJeweler") end),
         row("Back",home)
     })
 end
@@ -211,7 +243,7 @@ local function open()
     chosen=true; waitRelease=true
     if page=="map" and category then
         -- Returning from the actual pause map reads the player's waypoint.
-        if mapSeen and waypoint() and not same(waypoint(),waypointStart) then chooseLocation() else mapPage() end
+        chooseLocation()
     else home() end
 end
 vh.on("phone_select",function(_,event)
@@ -219,10 +251,6 @@ vh.on("phone_select",function(_,event)
 end)
 vh.on_frame(function()
     local focused=attached and vh.phone.is_open() and vh.phone.selected_app()==APP
-    if page=="map" then
-        local state=vh.game_state()
-        if state and state.map==true then mapSeen=true end
-    end
     if not focused then
         if chosen then close() else hide() end
         return
@@ -292,4 +320,4 @@ vh.on_unload(function()
     if titleLayer then vh.layer_free(titleLayer) end
     if attached then vh.phone_app_remove(APP) end
 end)
-vh.log("P4sc4l v0.4.0: phone screen preview; native waypoint flow; no real debit or alarm hook.")
+vh.log("P4sc4l v0.4.1: phone screen preview; native waypoint flow; no real debit or alarm hook.")
