@@ -1,0 +1,14 @@
+{
+  "contactName": "P4sc4l",
+  "currency": "BuckMe",
+  "minFee": 10000,
+  "maxFee": 15000,
+  "minPreparationGameMinutes": 30,
+  "maxPreparationGameMinutes": 60,
+  "minDelayRealSeconds": 120,
+  "maxDelayRealSeconds": 300,
+  "cooldownGameMinutes": 300,
+  "eligibleCategories": ["Bank", "Payday", "HighEndJeweler"],
+  "unlockMode": "Immediate",
+  "dialogueLanguage": "en"
+}
