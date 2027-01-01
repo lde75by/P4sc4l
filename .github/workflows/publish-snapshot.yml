@@ -1,0 +1,37 @@
+name: Publish v0.8.5 snapshot
+on:
+  push:
+    branches: ['release/0.8.5']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 739ad8e004a49f2b66b1bf5bfbc79d9d67d42f1a
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet run --project tests/P4sc4l.Tests/P4sc4l.Tests.csproj -c Release
+      - run: cmake -S vicehook/native -B vicehook/native/build -A x64
+      - run: cmake --build vicehook/native/build --config Release
+      - run: ctest --test-dir vicehook/native/build -C Release --output-on-failure
+      - shell: pwsh
+        run: |
+          New-Item -ItemType Directory package
+          Copy-Item -Recurse vicehook/scripts package/scripts
+          Copy-Item vicehook/native/build/Release/P4sc4lAlarm.asi package/
+          Copy-Item vicehook/README.md package/INSTALL.md
+          New-Item -ItemType Directory package/native
+          Copy-Item vicehook/native/README.md package/native/
+          Copy-Item vicehook/native/LICENSE-ViceHook.txt package/
+          Copy-Item PROJECT.md package/
+          Copy-Item docs/PHONE_ALARM_085.md package/
+          Copy-Item -Recurse vicehook/home-icon package/
+          Copy-Item vicehook/Install-HomeIcon.cmd,vicehook/Install-HomeIcon.ps1 package/
+          Compress-Archive -Path package/* -DestinationPath P4sc4l-v0.8.5-Windows-x64.zip
+          gh release create v0.8.5 P4sc4l-v0.8.5-Windows-x64.zip --target 739ad8e004a49f2b66b1bf5bfbc79d9d67d42f1a --title "v0.8.5 - Alarm report notices and phone card replies" --notes "Native report outcome notifications, known bank site classification, two-choice quote replies in app and experimental native incoming-card layer, v7 bridge. 17 Lua mock groups and portable C++ tests passed locally. Persistent native Contacts and messaging are not implemented. Live game validation pending. Replace both Lua and ASI; offline story mode only."
+        env:
+          GH_TOKEN: ${{ github.token }}
