@@ -1,50 +1,25 @@
-# P4sc4l v0.7.0 — Company-wide ViceHook integration
+# P4sc4l v0.8.0 — Central dispatch
 
-Offline GTA VI story mode, ViceHook 0.38.1 on VODKA Continued (game build 1.0.2.1). The player selects a banking company or payday loan chain, not a waypoint. The flat preview quote remains 10,000 BuckMe. Company-wide window logic and a HUD countdown are implemented and tested offline. An optional experimental Windows ASI implements pre-execution native deferral; the first native version is **not tested in game**. Real debit remains disabled.
-
-The phone layer, app title/logo, and preview payment were confirmed by the user in earlier versions. v0.5.1's idle-frame performance improvements are retained. The separate native home-screen texture is still unverified in-game.
+Offline GTA VI story mode, ViceHook 0.38.1 / VODKA Continued (game build 1.0.2.1). This replaces company selection with one central fictional police-dispatch assignment. The flat preview quote remains 10,000 BuckMe.
 
 ## Install / update on Windows
 
-1. Back up your game saves; close the game. Install ViceHook from its [official releases](https://github.com/0x000NULL/vicehook/releases). Use 0.33.0 or later with ViceLua.asi; 0.38.1 is the user's tested version.
-2. Download this repository ZIP. Copy the files in `vicehook/scripts/p4sc4l` directly into your existing `mods/scripts/p4sc4l` folder, replacing the source, settings and manifest files. Preserve `store.json` if you want to keep the current preview assignment; back up any personalized settings first.
-3. Start in offline story mode, open ViceMenu (F4), Mods > Lua mods > Reload Lua mods if needed. Open the in-game phone and select P4sc4l.
-4. Use **Up/Down and Enter**, or **D-pad Up/Down and A**, for menu navigation. Backspace / B returns or closes the custom page. The app is drawn on the actual phone screen through ViceHook's documented phone layer. F9 is no longer used because VODKA Continued reserves it.
-5. Select **Select company** → **Banks** or **Payday loans** → company. No map, location picker or waypoint is necessary. Other business displays P4sc4l's refusal without payment.
-6. Accept the preview quote (no real debit). After BOTH 30–60 in-game minutes and at least 60 seconds of unpaused gameplay, the mod sets the inbox + app unread badge and requests a native text message card once the game is in free roam. The request result is logged in ViceHook.log; success means queued, not guaranteed displayed.
-7. For an armed preview, **Test company window** starts one random 120–300 gameplay-second countdown. **Test another branch** uses the same remaining time; no reset. Upon expiry, the existing five-game-hour cooldown begins. These buttons do not modify actual alarms.
-8. The top-center HUD shows an MM:SS countdown during an active window only. Preview windows are clearly marked PREVIEW; a matching real intercepted alarm is labelled ALARM IN. It disappears on expiry. Set `showAlarmCountdown` false to hide it.
-9. For experimental real-game behavior, follow the separate [native ASI build and installation](native/README.md). It requires `P4sc4lAlarm.asi` beside ViceHook.dll and `nativeAlarmHook: true`. Without it the Lua mod remains a preview. Do not hot-reload during a live window.
+1. Close the game and back up your saves, installed mod and `store.json`. Keep the old v0.7.0 release if you want to roll back. Install ViceHook with ViceLua.asi from its [official releases](https://github.com/0x000NULL/vicehook/releases).
+2. In the release ZIP, copy `scripts/p4sc4l` into the existing `mods/scripts/p4sc4l` folder (or `vicehook/scripts/p4sc4l` from the source ZIP). Replace all shipped Lua files, settings and manifest; preserve your store and home-icon marker. The old `alarm_probe.lua` is unused and can be removed.
+3. If using the experimental native integration, replace the old `P4sc4lAlarm.asi` beside ViceHook.dll with the new release ASI. The v0.7 protocol is intentionally incompatible. See [native README](native/README.md). Do not reload during a native window.
+4. Open the in-game phone, select P4sc4l and choose **Disrupt police dispatch**, then **Accept preview**. Use D-pad/Up/Down and A/Enter; B/Backspace returns. No company, map or waypoint selection.
+5. Wait for 30–60 game minutes and at least 60 seconds of gameplay. The ready message is placed in the inbox and a native card is requested in free roam.
+6. In preview, **Test dispatch window** starts one random 120–300 gameplay-second countdown. **Test another report** shares the remaining time without renewing. The HUD disappears at expiry and a five-game-hour cooldown starts. No charge or game alarm changes occur in preview.
+7. Optional live ASI: when attached on the known game build, the first supported player-attributed robbery alarm attempts to activate the real window. Other types of emergency calls have not been identified and remain unaffected. The HUD labels intercepted alarm windows ALARM IN and preview windows DISPATCH PREVIEW. Set `showAlarmCountdown` false to hide it.
 
-### Company catalogue and pricing
+## Gameplay and limits
 
-| Type | Companies | Fee |
-|---|---|---:|
-| Bank | Lombank, Fleeca, ShoreFront, Gibson Brothers Bank, Druthers State Bank | 10,000 BuckMe |
-| Payday | Quick Buck, Payday Loans Store, Cash Flow | 10,000 BuckMe |
-| Other | Refused | None |
-
-The provisional company names come from community game listings ([GTABase](https://www.gtabase.com/gta-6/map/?feature=bank), [GTA6SecretMap](https://gta6secretmap.com/gta-6-map/locations/banks/), [GTA6Explore](https://gta6explore.com/guides/bank-run/)). Their native branch attribution is not complete. The user identified the traced bank as Lombank, but does not remember the branch; only that observed hash is configured. "Payday Loans Store" is a provisional company label.
-
-Refusal: "seriously ? don´t waste your time. I sure won´t waste mine. thats not worth the hassle"
-
-An accepted company job stays armed indefinitely until a matching alarm is deferred (native extension experimental; otherwise preview button only). Multiple matching branch requests in the shared window receive only the remaining time. No other company benefits. One assignment at a time; no cancellation or refund after acceptance; cooldown begins when the window expires, not when preparation completes. Update all Lua files and `settings.json` together. The old waypoint settings are obsolete. Preserve the store: existing paid bank/payday previews migrate to their company without payment or time changes; unrecognised old jobs stay legacy previews and cannot match a native location.
-
-The home page reads `vh.money("checking")` if supported. The internal simulated ledger is still used for testing; no real charge is made.
-
-### Actual alarm integration: first native observation
-
-The user's ViceTrace.log confirmed these game-script calls:
-
-- `VI_IS_ROBBERY_LOCATION_ALARM_ACTIVE`: initially false, then true after the alarm.
-- `VI_TRIGGER_ROBBERY_LOCATION_ALARM`: observed for low 32-bit location hash `77F7D5B4` (Lombank, exact branch unknown).
-- `VI_START_ROBBERY_AT_LOCATION`: not observed in this trace.
-
-With `nativeAlarmDiagnostics: true`, an armed Lombank job reads the observed location's alarm status once per second using the read-only native. With several configured branch hashes the probe rotates through them. A transition logs `P4sc4l: native alarm observed ... active=true; observation only, no delay applied.` A native failure disables that hash for this observation session. No unverified mutation is attempted. A late observation does not consume the job or start the preview window. False does not prove a branch is loaded or the native usable; the Lua call remains to be verified on the user's runtime.
-
-Only the confirmed Lombank hash is configured. A different branch may not be detected. Add additional observed, company-attributed hashes to `nativeLocationHashes` as eight-digit hexadecimal strings. Unknown hashes are not treated as members of a company. The pure core already implements hash resolution and the nonrenewable shared delay window for a future pre-execution adapter.
-
-ViceHook's public [nativeWatch](https://projects.ethanaldrich.net/vicehook/README.html) observes **after** a game-native call. The v0.7.0 optional ASI instead uses the documented [C++ hook API](https://projects.ethanaldrich.net/vicehook/wiki/already-built-in.html), resolves the matching native handler for build 1.0.2.1, and queues the original player-attributed calls only for selected, mapped branches. At expiry it attempts replay via the normal native call API. This is a genuine interception implementation in source, not a confirmed gameplay effect. It must still be built for Windows and validated in a disposable game save. See [native README](native/README.md) for fail-open conditions and limitations.
+- One paid assignment at a time; no cancellation or refund after acceptance. Ready jobs have no expiry before their first qualifying event. Both protagonists share the mod-local state.
+- Direct police sightings are deliberately outside the dispatch rule; no wanted-level or police AI global suppression is applied.
+- The citywide scope is a gameplay rule. The current native extension only supports the previously observed game robbery alarm native, without bank or branch filtering. Full emergency-call coverage is pending an identified, validated game-native dispatch entry point. Native behavior remains untested in the game.
+- Paid preparing or armed v0.7.0 previews migrate to the dispatch assignment without another debit. Previously active company windows enter cooldown rather than silently upgrading into an active citywide window. Restore the backed-up store to roll back.
+- The app reads `vh.money("checking")` when available, but still uses the simulated ledger for payment. Actual BuckMe debit is disabled.
+- The future custom mission unlock remains optional. No ATM gameplay was added.
 
 ## Logo on the phone home screen (optional native texture)
 
@@ -80,15 +55,8 @@ The stock placeholder remains the default until this archive step is completed; 
 
 ViceHook 0.38.0 added a restricted checking-account debit through a negative `moneyAdd` amount, plus the Lua bindings `vh.money` and `vh.money_add`. The developer tested the C++ debit on larp with a copied save and one stack; the Lua calls are not confirmed in-game. The hook refuses a debit on a mission or with multiple checking stacks (likely above $15,000), and leaves at least $1. A real charge is still disabled in P4sc4l until the debit, exact balance change, persistence and actual alarm service have all been tested. See [ViceHook release notes](https://projects.ethanaldrich.net/vicehook/README.html).
 
-## Test
+## Tests and limitations
 
-Run `lua vicehook/tests/run.lua` with Lua 5.4 from the repository root. Or use `python3 vicehook/tests/run.py` on Linux with liblua5.4. Eighteen offline groups passed, including company selection, fixed fee, unsupported refusal, multiple branches sharing one window, native hash normalization and fail-closed lookup, migration, read-only alarm observations, timing, notifications, frame-time regression checks, cached countdown and native bridge event handling. The portable C++ alarm gate test also passes.
+Run `lua vicehook/tests/run.lua` (Lua 5.4) or `python3 vicehook/tests/run.py` on Linux. Tests cover citywide window rules, preparation, balance, migration, direct-officer exclusion in the core, UI, HUD, event protocol and performance. C++ tests cover the robbery alarm gate. These are not game-engine tests. General dispatch, native replay, live BuckMe debit, phone contact/message database, home-screen texture and save-slot isolation remain unverified.
 
-## Limitations
-
-- Native phone contact and message database writes are not verified; the app and inbox are separate. The phone card is a temporary native display, not a native message thread.
-- Complete native branch-to-company mapping and actual in-game validation of the experimental pre-execution alarm extension are pending. Waypoint selection is no longer required.
-- No real BuckMe charge or native save-slot synchronization. The new ASI performs attempted native deferral only if installed and attached; real alarm behavior and deferred replay are not yet verified.
-- The prototype does not modify actual police or real-world systems. The optional artwork package adds a texture to a rebuilt UI store in the mods folder, not the original game archive.
-
-See [research](../docs/VICEHOOK_RESEARCH.md).
+See [research](../docs/VICEHOOK_RESEARCH.md) and [project status](../PROJECT.md).

@@ -1,57 +1,39 @@
 package.path="vicehook/scripts/p4sc4l/?.lua;"..package.path
 local Core=require("core")
-local AlarmProbe=require("alarm_probe")
 local Countdown=require("countdown")
 local c={fee=10000,minPreparationGameMinutes=30,maxPreparationGameMinutes=60,
     minDelayRealSeconds=120,maxDelayRealSeconds=300,cooldownGameMinutes=300,
-    minPreparationRealSeconds=60,nativeAlarmDiagnostics=true,nativeAlarmHook=true,showAlarmCountdown=true,
-    unlockMode="Immediate",dialogueLanguage="en",previewBalance=50000,
-    companies={{id="one",name="Demo bank",category="Bank",nativeLocationHashes={"77F7D5B4","12345678"}},
-        {id="two",name="Other bank",category="Bank",nativeLocationHashes={"87654321"}},
-        {id="three",name="Demo payday",category="Payday",nativeLocationHashes={}}},
-    legacyCompanies={["old-bank"]="one"}}
-local d={greeting="Where?",quote="{fee} via {currency}",accepted="Accepted",ready="I hacked the comms network. it should take some time until they figure it out",busy="Busy",cooldown="Cooldown",insufficientFunds="Insufficient",declined="Declined",unsupportedTarget="seriously ? don´t waste your time. I sure won´t waste mine. thats not worth the hassle"}
+    minPreparationRealSeconds=60,nativeAlarmHook=true,showAlarmCountdown=true,
+    unlockMode="Immediate",dialogueLanguage="en",previewBalance=50000}
+local d={quote="{fee} via {currency}",accepted="Accepted",ready="I hacked the comms network. it should take some time until they figure it out",busy="Busy",cooldown="Cooldown"}
 local function eq(a,b) assert(a==b,tostring(a).." ~= "..tostring(b)) end
 local function new(rng,s) return Core.new(c,s,function() end,rng) end
-local function buy(f) assert(f:offer("one")); assert(f:accept()) end
+local function buy(f) eq(f:offer().fee,10000); assert(f:accept()) end
 local tests={}
-tests["ranges and category filtering"]=function()
-    local f=new(function(a,b)return b end)
-    eq(#f:companies("Bank"),2); eq(f:offer("jeweler"),nil)
-    eq(f:offer("one").fee,10000); assert(f:accept())
-    eq(f.s.delay,300); eq(f.s.remaining,60)
+tests["Shared dispatch window, separate clocks, direct sightings and cooldown"]=function()
+    local f=new(math.min);buy(f);eq(f.s.balance,40000);assert(not f:offer())
+    f:advance(29,1000);eq(f.s.phase,"preparing");eq(f:advance(1,0),"ready")
+    f:advance(999,999);eq(f.s.phase,"armed")
+    assert(not f:request_dispatch_delay("direct-officer"));assert(not f:request_dispatch_delay("unknown"))
+    local delay,started=f:request_dispatch_delay("remote-report");eq(delay,120);assert(started)
+    f:advance(1000,50);delay,started=f:request_dispatch_delay("remote-report");eq(delay,70);eq(started,false)
+    assert(not f:request_dispatch_delay("direct-officer"));eq(f:advance(0,70),"effect_finished")
+    assert(not f:request_dispatch_delay("remote-report"));f:advance(299,999);eq(f.s.phase,"cooldown")
+    eq(f:advance(1,0),"available");buy(f)
 end
-tests["decline and insufficient funds"]=function()
-    local f=new(math.min)
-    assert(f:offer("one")); f:decline(); assert(not f:accept()); eq(f.s.balance,50000)
-    f.s.balance=9999; assert(f:offer("one")); assert(not f:accept()); eq(f.s.balance,9999)
+tests["Decline, funds, upper ranges and validated cooldown"]=function()
+    local f=new(math.max);f:offer();f:decline();assert(not f:accept());eq(f.s.balance,50000)
+    f.s.balance=9999;f:offer();assert(not f:accept());eq(f.s.balance,9999)
+    f.s.balance=50000;buy(f);eq(f.s.delay,300);eq(f.s.remaining,60)
+    local bad={};for k,v in pairs(c) do bad[k]=v end;bad.cooldownGameMinutes=299;assert(not pcall(Core.validate,bad))
 end
-tests["Shared company window, separate clocks and cooldown"]=function()
-    local f=new(math.min); buy(f)
-    eq(f.s.balance,40000); assert(not f:offer("one")); f:decline()
-    f:advance(29,1000); eq(f.s.phase,"preparing")
-    eq(f:advance(1,0),"ready"); eq(f.s.phase,"armed")
-    f:advance(999,999); eq(f.s.phase,"armed")
-    assert(not f:request_native_delay(0x87654321)); assert(not f:request_native_delay(0xDEADBEEF))
-    local delay,started=f:request_native_delay(0x0000000277F7D5B4)
-    eq(delay,120);assert(started)
-    f:advance(1000,50);eq(f.s.phase,"effect")
-    delay,started=f:request_native_delay(0x12345678)
-    eq(delay,70);eq(started,false)
-    eq(f:request_native_delay(0x0000000177F7D5B4),70)
-    assert(not f:request_native_delay(0x87654321))
-    f:advance(0,69);eq(f.s.phase,"effect")
-    eq(f:advance(0,1),"effect_finished"); eq(f.s.phase,"cooldown");assert(not f:request_native_delay(0x12345678))
-    f:advance(299,999); eq(f.s.phase,"cooldown")
-    eq(f:advance(1,0),"available"); buy(f)
-end
-tests["reload and minimum cooldown"]=function()
-    local f=new(math.min); buy(f); f:advance(10,0)
-    local after=new(math.max,f.s); eq(after.s.remaining,20)
-    after:advance(20,60); assert(after:preview_alarm("one"))
-    eq(after.s.remaining,120); assert(after.s.inbox)
-    local bad={}; for k,v in pairs(c) do bad[k]=v end; bad.cooldownGameMinutes=299
-    assert(not pcall(Core.validate,bad))
+tests["Paid migration and no active company-window escalation"]=function()
+    local f=new(math.min,{phase="preparing",balance=32123,remaining=10,delay=120,company="lombank",preparationRealRemaining=30})
+    eq(f.s.scope,"dispatch");eq(f.s.company,nil);eq(f.s.balance,32123);eq(f.s.remaining,10)
+    f:advance(10,29);eq(f.s.phase,"preparing");eq(f:advance(0,1),"ready")
+    local old=new(math.min,{phase="effect",balance=32123,remaining=87,delay=120,company="lombank"})
+    eq(old.s.phase,"cooldown");eq(old.s.remaining,300);eq(old.s.balance,32123)
+    local reload=new(math.min,f.s);eq(reload.s.phase,"armed");assert(reload:preview_alarm())
 end
 local function phoneTest(custom,hasLogo,scenario)
     c.nativeHomeIcon=scenario=="installedIcon" and "auto" or custom
@@ -130,20 +112,12 @@ local function phoneTest(custom,hasLogo,scenario)
         showFails=false; poll(); eq(calls.show,before+2)
         poll(); eq(calls.show,before+2)
     else open() end
-    press("ENTER") -- select category
-    if scenario=="refusal" then
-        press("DOWN");press("DOWN");press("ENTER")
-        assert(table.concat(drawn," "):find(d.unsupportedTarget,1,true))
-        eq(stored,nil);press("ENTER") -- back to category
-    end
-    if scenario=="payday" then press("DOWN") end
-    press("ENTER") -- choose banks or payday list
-    press("ENTER") -- choose company
-    assert(table.concat(drawn," "):find("all branches",1,true))
+    press("ENTER") -- request central dispatch
+    assert(table.concat(drawn," "):find("Central dispatch",1,true))
     assert(table.concat(drawn," "):find("10,000 via BuckMe",1,true))
     press("ENTER") -- accept preview quote after returning from map
     eq(stored.balance,40000)
-    eq(stored.phase,"preparing");eq(stored.company,scenario=="payday" and "three" or "one")
+    eq(stored.phase,"preparing");eq(stored.scope,"dispatch")
     eq(stored.inbox,nil); eq(stored.cardPending,nil)
     -- First tick establishes a fresh baseline; a large game-clock jump must not
     -- deliver early. The actual elapsed game-time minimum is separate.
@@ -151,31 +125,23 @@ local function phoneTest(custom,hasLogo,scenario)
     epoch=7200; real=2000; timer(); eq(stored.phase,"preparing"); eq(stored.inbox,nil)
     for i=1,59 do real=real+1000;timer() end
     eq(stored.phase,"armed")
-    if scenario=="payday" then eq(calls.alarm,0) else
-        assert(calls.alarm>0)
-        alarmActive=true
-        for i=1,2 do real=real+1000;timer() end
-        local observed=false
-        for _,line in ipairs(logs) do if line:find("active=true; observation only",1,true) then observed=true end end
-        assert(observed)
-        -- A real observed alarm cannot consume a job before a deferral exists.
-        eq(stored.phase,"armed")
-    end
+    eq(calls.alarm,0) -- no branch polling
     eq(calls.hud,0);eq(card,nil); assert(badge) -- phone open: queue card, do not request it prematurely
     phoneOpen=false; frame(); real=real+1000; timer(); eq(card,d.ready)
     assert(not stored.cardPending)
     if scenario=="native" then
         local token
-        for _,e in ipairs(emitted) do if e[1]=="p4sc4l:hook:control" then token=e[2]:match("^([^|]+)|A|") or token end end
+        for _,e in ipairs(emitted) do if e[1]=="p4sc4l:dispatch:v2:control" then token=e[2]:match("^([^|]+)|A|") or token end end
         assert(token)
-        events["p4sc4l:hook:ready"](nil,true)
-        events["p4sc4l:hook:started"](nil,{token="stale",hash="77F7D5B4"});eq(stored.phase,"armed")
-        events["p4sc4l:hook:started"](nil,{token=token,hash="77F7D5B4"})
+        events["p4sc4l:dispatch:v2:ready"](nil,true)
+        events["p4sc4l:dispatch:v2:started"](nil,{token="stale",kind="robbery-report"});eq(stored.phase,"armed")
+        events["p4sc4l:dispatch:v2:started"](nil,{token=token,kind="unverified"});eq(stored.phase,"armed")
+        events["p4sc4l:dispatch:v2:started"](nil,{token=token,kind="robbery-report"})
         eq(stored.phase,"effect");eq(stored.nativeWindow,true)
         assert(table.concat(drawn," "):find("ALARM IN",1,true))
         local before=stored.remaining;frame();assert(calls.hud>0)
         real=real+1000;timer();eq(stored.remaining,before-1)
-        events["p4sc4l:hook:started"](nil,{token=token,hash="12345678"});eq(stored.remaining,before-1)
+        events["p4sc4l:dispatch:v2:started"](nil,{token=token,kind="robbery-report"});eq(stored.remaining,before-1)
         for i=1,301 do real=real+1000;timer() end
         eq(stored.phase,"cooldown")
         local found=false;for _,e in ipairs(emitted) do if e[2]==token.."|D" then found=true end end;assert(found)
@@ -197,61 +163,9 @@ local function phoneTest(custom,hasLogo,scenario)
     end
     c.nativeHomeIcon=nil
 end
-tests["ViceHook mock phone screen, company selection, logo and native card"]=function() phoneTest(false,true) end
+tests["ViceHook mock phone screen, dispatch selection, logo and native card"]=function() phoneTest(false,true) end
 tests["Custom native home tile key"]=function() phoneTest(true,true) end
 tests["Missing logo keeps app usable"]=function() phoneTest(false,false) end
-tests["Unsupported company dialogue without charge"]=function() phoneTest(false,true,"refusal") end
-tests["Payday company selection"]=function() phoneTest(false,true,"payday") end
-tests["Flat fee and eligibility for bank and payday only"]=function()
-    for _,rng in ipairs({math.min,math.max}) do
-        local f=new(rng)
-        eq(#f:companies(),3);eq(#f:companies("HighEndJeweler"),0)
-        eq(f:offer("three").fee,10000)
-        local invalid,why=f:offer("jeweler")
-        eq(invalid,nil);eq(why,"unsupported");assert(not f:accept());eq(f.s.balance,50000)
-        eq(f:offer("one").fee,10000);f:decline()
-        eq(f:company_for_hash(0x0000000177F7D5B4),"one")
-        eq(f:company_for_hash(0x0000000277F7D5B4),"one")
-        eq(f:company_for_hash(0xDEADBEEF),nil)
-        eq(f:company_for_hash("12345678"),"one")
-    end
-end
-tests["Native read-only observer disables failing hashes and does not spam"]=function()
-    local calls,logs=0,{}
-    local probe=AlarmProbe.new(function(_,hash)
-        calls=calls+1
-        if hash==0x77F7D5B4 then error("unavailable") end
-        return false
-    end,function(line)logs[#logs+1]=line end)
-    for i=1,6 do probe:poll(c.companies[1]) end
-    eq(calls,4);eq(#logs,2)
-end
-tests["Duplicate native hash ownership rejected"]=function()
-    local bad={};for k,v in pairs(c) do bad[k]=v end
-    bad.companies={{id="a",name="A",category="Bank",nativeLocationHashes={"77F7D5B4"}},
-        {id="b",name="B",category="Bank",nativeLocationHashes={"77f7d5b4"}}}
-    assert(not pcall(Core.validate,bad))
-end
-tests["Previously paid preview preserves balance and clocks on company migration"]=function()
-    local old={phase="effect",balance=32123,remaining=87,delay=120,location="old-bank"}
-    local f=new(math.max,old)
-    eq(f.s.company,"one");eq(f.s.balance,32123);eq(f.s.remaining,87);eq(f.s.location,nil)
-    eq(f:request_native_delay(0x12345678),87)
-    local legacy=new(math.min,{phase="armed",balance=20000,location="old-jeweler",remaining=0,delay=120})
-    eq(legacy.s.company,"legacy:old-jeweler")
-    assert(not legacy:request_native_delay(0x77F7D5B4))
-    eq(legacy:preview_alarm(legacy.s.company),120)
-end
-tests["New job clears old completion and waits on both clocks"]=function()
-    local f=new(math.min,{phase="available",balance=50000,inbox=true,unread=true,cardPending=true})
-    buy(f);eq(f.s.inbox,nil);eq(f.s.unread,nil);eq(f.s.cardPending,nil)
-    f:advance(60,0);eq(f.s.phase,"preparing");eq(f.s.inbox,nil)
-    f:advance(0,59);eq(f.s.phase,"preparing")
-    eq(f:advance(0,1),"ready");assert(f.s.inbox)
-    local legacy=new(math.min,{phase="preparing",balance=20000,location="old-bank",remaining=1,delay=120,inbox=true,unread=true,cardPending=true})
-    eq(legacy.s.inbox,nil);eq(legacy.s.cardPending,nil)
-    eq(legacy:advance(1,0),nil);eq(legacy.s.phase,"preparing")
-end
 tests["Native icon survives settings replacement"]=function() phoneTest(true,true,"installedIcon") end
 tests["Idle frames avoid game API calls and failed shows are throttled"]=function() phoneTest(false,true,"performance") end
 tests["Live bridge starts countdown only on valid matching event and releases at expiry"]=function() phoneTest(false,true,"native") end

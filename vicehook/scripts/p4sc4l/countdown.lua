@@ -20,7 +20,7 @@ function M.new(vh)
         self.layer=layer;self.key=key
         vh.draw.rect(0.405,0.048,0.19,0.092,0x141C25E8)
         vh.draw.rect(0.405,0.048,0.19,0.004,seconds<=30 and 0xF5A753FF or 0x58CFACFF)
-        vh.draw.text(live and "P4sc4l | ALARM IN" or "P4sc4l | PREVIEW",0.5,0.059,0.019,0xD4E1E9FF,1)
+        vh.draw.text(live and "P4sc4l | ALARM IN" or "P4sc4l | DISPATCH PREVIEW",0.5,0.059,0.019,0xD4E1E9FF,1)
         vh.draw.text(time,0.5,0.086,0.045,seconds<=30 and 0xF5A753FF or 0xF5F7FAFF,1)
         vh.layer_end()
     end

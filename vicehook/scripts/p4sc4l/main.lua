@@ -1,6 +1,5 @@
--- ViceHook company-wide phone integration with optional experimental native ASI.
+-- ViceHook citywide dispatch phone integration with optional experimental native ASI.
 local Core=require("core")
-local AlarmProbe=require("alarm_probe")
 local Countdown=require("countdown")
 local NativeBridge=require("native_bridge")
 local function json(name)
@@ -127,60 +126,29 @@ end
 local function close()
     chosen=false; hide(); service:decline(); page="home"
 end
-local home, inbox, chooseCategory, chooseCompany
-local probe=AlarmProbe.new(vh.native,vh.log)
+local home, inbox
 local bridge=NativeBridge.new(vh,service,config,function(event)
     lastEpoch,lastReal=nil,event=="started" and vh.game_time() or nil
     refreshCountdown()
     if chosen and page=="home" then home() end
     vh.log("P4sc4l: live alarm window "..event)
 end)
-local function companyName(id)
-    local co=service:company(id)
-    return co and co.name or "Legacy assignment"
-end
-local function offerCompany(co)
-    local q=service:offer(co.id)
+local function offerDispatch()
+    local q=service:offer()
     if not q then return home() end
     local formattedFee=tostring(q.fee):reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,","")
     local quote=dialog.quote:gsub("{fee}",formattedFee):gsub("{currency}","BuckMe")
-    ui("quote",co.name.." - all branches. "..quote.." Preview: no real debit.",{
+    ui("quote","Central dispatch. "..quote.." Preview: no real debit.",{
         row("Accept preview",function()
             local ok=service:accept()
             if ok then
                 lastEpoch,lastReal=nil,nil
                 updateBadge()
-                vh.log(string.format("P4sc4l: preparation started for %s: %.0f game min, %.0f gameplay sec minimum.",q.company,service.s.remaining,service.s.preparationRealRemaining))
+                vh.log(string.format("P4sc4l: dispatch preparation: %.0f game min, %.0f gameplay sec minimum.",service.s.remaining,service.s.preparationRealRemaining))
             end
             ui("result",ok and dialog.accepted or "Preview funds exhausted. No actual BuckMe charged.",{row("Back",home)})
         end),
         row("Decline",function() service:decline(); home() end)
-    })
-end
-chooseCompany=function(category,start)
-    local companies=service:companies(category)
-    local options={}
-    start=start or 1
-    -- Five default companies fit; keep extended catalogues navigable.
-    local limit=#companies<=5 and 5 or 3
-    for i=start,math.min(start+limit-1,#companies) do
-        local co=companies[i]
-        options[#options+1]=row(co.name,function() offerCompany(co) end)
-    end
-    if start>1 then options[#options+1]=row("Previous",function() chooseCompany(category,start-limit) end) end
-    if start+limit<=#companies then options[#options+1]=row("Next",function() chooseCompany(category,start+limit) end) end
-    options[#options+1]=row("Back",chooseCategory)
-    ui("companies",category=="Bank" and "Which banking company?" or "Which payday loan company?",options)
-end
-chooseCategory=function()
-    ui("category","Which company should I look into?",{
-        row("Banks",function() chooseCompany("Bank") end),
-        row("Payday loans",function() chooseCompany("Payday") end),
-        row("Other business",function()
-            service:decline()
-            ui("refused",dialog.unsupportedTarget,{row("Back",chooseCategory)})
-        end),
-        row("Back",home)
     })
 end
 local function checking()
@@ -200,14 +168,12 @@ home=function()
     if not unlocked() then return ui("home","Contact locked.",{row("Close",close)}) end
     if s.phase=="available" then
         ui("home","BuckMe checking: "..checking()..". Preview only: no real charge.",{
-            row("Select company",chooseCategory),row("Inbox",inbox),row("Close",close)})
+            row("Disrupt police dispatch",offerDispatch),row("Inbox",inbox),row("Close",close)})
     elseif s.phase=="armed" then
-        local co=service:company(s.company)
-        local diagnostic=co and #co.nativeLocationHashes>0 and config.nativeAlarmDiagnostics==true
-        local native=co and #co.nativeLocationHashes>0 and config.nativeAlarmHook==true and bridge.ready
-        ui("home",companyName(s.company).." ready. "..(native and "Experimental native hook ready." or diagnostic and "Native alarm observation only." or "Native alarm delay unavailable."),{
-            row("Test company window",function()
-                local seconds,started=service:preview_alarm(s.company)
+        local native=config.nativeAlarmHook==true and bridge.ready
+        ui("home","Dispatch ready. "..(native and "Experimental robbery alarms only." or "Preview only; live dispatch unavailable."),{
+            row("Test dispatch window",function()
+                local seconds,started=service:preview_alarm()
                 if seconds then
                     if started then lastEpoch,lastReal=nil,vh.game_time();bridge:clear();refreshCountdown() end
                     ui("result","Preview window active. Real game alarms unchanged.",{row("Back",home)})
@@ -215,14 +181,14 @@ home=function()
             end),row("Inbox",inbox),row("Close",close)})
     elseif s.phase=="effect" then
         local options={row("Inbox",inbox),row("Close",close)}
-        if not s.nativeWindow then table.insert(options,1,row("Test another branch",function()
-            local seconds=service:preview_alarm(s.company)
+        if not s.nativeWindow then table.insert(options,1,row("Test another report",function()
+            local seconds=service:preview_alarm()
             if seconds then ui("result","Same window: "..Countdown.format(seconds).." left. Timer was not reset.",{row("Back",home)}) end
         end)) end
-        ui("home",companyName(s.company)..(s.nativeWindow and " alarm window: " or " preview window: ")..Countdown.format(s.remaining).." left. All branches share it.",options)
+        ui("home",(s.nativeWindow and "Robbery alarm window: " or "Dispatch preview: ")..Countdown.format(s.remaining).." left. Reports share it.",options)
     else
         local message=s.phase=="cooldown" and dialog.cooldown or dialog.busy
-        if s.phase=="preparing" then message=companyName(s.company)..". "..message.." "..math.ceil(s.remaining).." game min; at least "..math.ceil(s.preparationRealRemaining).." gameplay sec left." end
+        if s.phase=="preparing" then message="Dispatch. "..message.." "..math.ceil(s.remaining).." game min; at least "..math.ceil(s.preparationRealRemaining).." gameplay sec left." end
         ui("home",message.." ("..s.phase..")",{row("Inbox",inbox),row("Close",close)})
     end
 end
@@ -317,11 +283,6 @@ vh.every(1000,function()
     else lastEpoch,lastReal=nil,nil end
     refreshCountdown()
     bridge:sync()
-    -- Observe actual alarm state only while waiting for the selected company.
-    -- A rising alarm state is already too late to defer it; don't consume the job.
-    if config.nativeAlarmDiagnostics==true and service.s.phase=="armed" then
-        probe:poll(service:company(service.s.company))
-    else probe:poll(nil) end
     -- A native card is only requested in free roam, not while the phone/pause UI is active.
     -- API success means queued, not guaranteed displayed. Keep inbox and badge as fallbacks.
     if not service.s.cardPending then return end
@@ -344,4 +305,4 @@ vh.on_unload(function()
     if attached then vh.phone_app_remove(APP) end
 end)
 refreshCountdown()
-vh.log("P4sc4l v0.7.0: company-wide countdown and optional experimental native alarm bridge; no real debit.")
+vh.log("P4sc4l v0.8.0: citywide dispatch preview and experimental robbery alarm bridge; no real debit.")

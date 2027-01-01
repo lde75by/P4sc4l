@@ -1,8 +1,10 @@
 # P4sc4l
 
-## ViceHook v0.7.0 company-wide integration
+## ViceHook v0.8.0 citywide dispatch
 
-[Install the Lua mod](vicehook/README.md) and optionally [build/install the experimental native alarm ASI](vicehook/native/README.md). Select a banking company or payday chain; 10,000 BuckMe preview fee, delayed confirmation, one shared 2–5 minute window, then a five-game-hour cooldown. The new HUD countdown appears on activation in MM:SS, not while the assignment is merely ready. The ASI source attempts real pre-execution alarm deferral and replay on the known game build; only one Lombank branch hash is mapped and live behavior is unverified. Eighteen Lua offline tests and the portable C++ alarm gate test pass. Real BuckMe deduction remains disabled.
+[Install the Lua mod](vicehook/README.md) and optionally [install the experimental native alarm ASI](vicehook/native/README.md). Request central dispatch disruption directly from P4sc4l for a flat 10,000 simulated BuckMe, wait for the ready message, then use one shared 2–5 minute gameplay window with HUD countdown and five-game-hour cooldown. Company selection and location mapping are removed. A new protocol connects the native extension to the Lua app.
+
+**Actual integration:** The ASI attempts to defer the observed player-attributed robbery-alarm native at any in-game location; it does not yet intercept general emergency calls (including witnesses) or police sightings. The universal dispatch feature is a gameplay preview and integration target, not a confirmed live effect. Real BuckMe debit remains disabled. The preceding company-specific version is archived as v0.7.0.
 
 ## Original C# v0.1.0 prototype (historical rules)
 
@@ -53,4 +55,4 @@ See [integration contract and limitations](docs/INTEGRATION.md).
 
 ## Status
 
-Implemented source and automated test cases are intended for the simulated prototype only. The separate ViceHook integration above implements phone UI, clock and company-wide assignment previews with a native alarm-status probe. Native BuckMe debit, save slots, actual alarm callbacks and mission APIs remain **pending** validation. No playable GTA VI release or compatibility claim is made.
+Implemented source and automated test cases are intended for the simulated prototype only. The separate ViceHook integration above implements phone UI, clock and citywide dispatch assignment previews with an experimental robbery-alarm hook. Native BuckMe debit, save slots, actual alarm callbacks and mission APIs remain **pending** validation. No playable GTA VI release or compatibility claim is made.

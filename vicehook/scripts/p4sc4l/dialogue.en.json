@@ -1,11 +1,10 @@
 {
-  "greeting": "What location are we talking about?",
+  "greeting": "I can disrupt central police dispatch.",
   "quote": "I can do that. Send me {fee} via {currency}.",
   "accepted": "Got it. I'll let you know when it's ready.",
   "ready": "I hacked the comms network. it should take some time until they figure it out",
   "busy": "I'm already working on a job for you.",
   "cooldown": "Too risky right now. Give me a few hours before we do this again.",
   "insufficientFunds": "You don't have enough cash.",
-  "declined": "Fine. Let me know if you change your mind.",
-  "unsupportedTarget": "seriously ? don´t waste your time. I sure won´t waste mine. thats not worth the hassle"
+  "declined": "Fine. Let me know if you change your mind."
 }

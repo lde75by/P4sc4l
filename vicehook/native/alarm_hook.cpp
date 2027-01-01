@@ -143,7 +143,7 @@ void release(const char* reason) {
         replaying=true;nativeInit(kAlarm);nativePush64(c.location);nativePush64(c.actorA);nativePush64(c.actorB);nativeCall();replaying=false;
     }
     char msg[256];std::snprintf(msg,sizeof(msg),"{\"token\":\"%s\",\"reason\":\"%s\"}",batch.token.c_str(),reason);
-    eventEmit("p4sc4l:hook:finished",msg);
+    eventEmit("p4sc4l:dispatch:v2:finished",msg);
     log("P4sc4lAlarm: deferred game alarm replay attempted.");
 }
 bool number(const std::string& s,unsigned& value,int base=10){
@@ -166,16 +166,14 @@ void control(const char*,const char* json,void*) {
         if(gate.active&&gate.token==f[0]){acknowledged=true;idleMs=0;}
         return;
     }
-    if(f[1]!="A"||f.size()<4||f.size()>35)return;
+    if(f[1]!="A"||f.size()!=3)return;
     unsigned seconds; if(!number(f[2],seconds)||seconds<120||seconds>300)return;
-    std::array<uint32_t,32> ids{};size_t n=0;
-    for(size_t i=3;i<f.size();++i){unsigned v;if(f[i].size()!=8||!number(f[i],v,16)||!v)return;ids[n++]=v;}
     bool changed;{std::lock_guard<std::mutex> g(lock);changed=gate.token!=f[0]&&(gate.armed||gate.active);}
     if(changed)release("new-session");
     std::lock_guard<std::mutex> g(lock);
-    if(gate.arm(f[0],ids,n,seconds))idleMs=0;
+    if(gate.arm(f[0],seconds))idleMs=0;
 }
-void hello(const char*,const char*,void*){eventEmit("p4sc4l:hook:ready",available?"true":"false");}
+void hello(const char*,const char*,void*){eventEmit("p4sc4l:dispatch:v2:ready",available?"true":"false");}
 void reset(const char*,const char*,void*){if(available)release("session-change");}
 
 void scriptMain(){
@@ -189,9 +187,9 @@ void scriptMain(){
                 available=hookInstall(self,target,reinterpret_cast<void*>(detour),reinterpret_cast<void**>(&original),expected,sizeof(expected))>0;
         }catch(...){available=false;}
     }
-    log(available?"P4sc4lAlarm: experimental native detour installed.":"P4sc4lAlarm: unsupported/conflicting native hook; standard alarms unchanged.");
-    eventSubscribe(self,"p4sc4l:hook:control",control,nullptr);
-    eventSubscribe(self,"p4sc4l:hook:hello",hello,nullptr);
+    log(available?"P4sc4lAlarm: experimental citywide robbery alarm detour installed; general dispatch unverified.":"P4sc4lAlarm: unsupported/conflicting native hook; standard alarms unchanged.");
+    eventSubscribe(self,"p4sc4l:dispatch:v2:control",control,nullptr);
+    eventSubscribe(self,"p4sc4l:dispatch:v2:hello",hello,nullptr);
     eventSubscribe(self,"mods_reloading",reset,nullptr);
     eventSubscribe(self,"player_died",reset,nullptr);
     eventSubscribe(self,"player_spawned",reset,nullptr);
@@ -215,13 +213,13 @@ void scriptMain(){
                     expired=idleMs>5000||(gate.active&&(!acknowledged&&windowMs>5000))||
                         (gate.active&&windowMs>=gate.duration*1000u);
                     if(gate.active&&!acknowledged&&(notifyMs>=500||notifyMs==dt)){
-                        std::snprintf(msg,sizeof(msg),"{\"token\":\"%s\",\"hash\":\"%08X\"}",gate.token.c_str(),gate.first);
+                        std::snprintf(msg,sizeof(msg),"{\"token\":\"%s\",\"kind\":\"robbery-report\",\"hash\":\"%08X\"}",gate.token.c_str(),gate.first);
                         notifyMs=0;
                     }
                 }
                 if(pass[0])log(pass);
                 if(expired)release("window-expired-or-heartbeat-lost");
-                else if(msg[0])eventEmit("p4sc4l:hook:started",msg);
+                else if(msg[0])eventEmit("p4sc4l:dispatch:v2:started",msg);
             }else{playerMs=250;notifyMs=0;}
         }
         scriptWait(0);
