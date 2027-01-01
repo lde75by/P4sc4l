@@ -1,8 +1,12 @@
 # P4sc4l
 
-## ViceHook v0.8.4 — site-aware alarm and dispatch
+## ViceHook v0.8.5 — site-aware alarm and dispatch
 
 [Install the release](vicehook/README.md). The native alarm gate now accepts NPC-triggered alarms only at the player's freshly sampled robbery site, verifies native alarm state, and monitors other robbery events without altering them. Valid player incidents can be detected before wanted stars, if the game exposes them early. A single Lua gameplay timer controls release; direct police sightings remain unaffected by the service. No global police or wanted-level changes. Real BuckMe is experimental, opt-in and off by default. Windows/story-mode in-game verification is still pending. See [native details](vicehook/native/README.md).
+
+## v0.8.5 — alarm notices and phone replies
+
+See [research and test guide](docs/PHONE_ALARM_085.md). v7 matching Lua/ASI required. Notifications distinguish actual intercepted versus passed-through player-related robbery report calls; known bank sites use the requested Bank wording. In the app, Text P4sc4l shows the 10k quote with both reply choices. Optional native-card mode opens the same reply choices from an incoming phone text without an app tile; request through ViceMenu. Persistent native Contacts and messaging are not supported by the verified runtime. Real payment remains opt-in, game behavior unverified.
 
 ## Original C# v0.1.0 prototype (historical rules)
 

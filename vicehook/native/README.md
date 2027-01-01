@@ -5,7 +5,7 @@ This optional Windows x64 ASI is an experimental citywide robbery-alarm adapter,
 ## Build and installation
 
 1. Download the matching P4sc4l repository ZIP and replace the Lua files under `mods/scripts/p4sc4l` (preserve the assignment store).
-2. Use `P4sc4lAlarm.asi` from the matching v0.8.4 release asset. Alternatively build with Visual Studio C++ Build Tools and CMake in a Windows developer terminal:
+2. Use `P4sc4lAlarm.asi` from the matching v0.8.5 release asset. Alternatively build with Visual Studio C++ Build Tools and CMake in a Windows developer terminal:
 
    ```powershell
    cmake -S vicehook/native -B vicehook/native/build -A x64
@@ -49,3 +49,7 @@ Research reference: [Bank Heist Mod by SIEMIPIER](https://github.com/SIEMIPIER/B
 ## v0.8.4 test release
 
 See [ALARM_PHONE_RESEARCH_084.md](../../docs/ALARM_PHONE_RESEARCH_084.md) for the field-test findings, exact changes, sources and test procedure. New: strict raw native result decoding, alternate validated law-key lookups, complementary per-incident dispatch controls, pursuer detection, explicit alarm-only versus dispatch-hold HUD, v6 bridge, lazy phone observer and optional `phoneMode: "native-card"` (ViceMenu quote/accept, native text cards; no home app). Persistent native Contacts, WhatUp replies and Reminders are not implemented: the documented API can read but cannot insert them. No third-party mod dependency. No claim of verified police dispatch or actual native reminder insertion. Real BuckMe remains opt-in and off by default.
+
+## v0.8.5 — alarm notices and phone replies
+
+See [research and test guide](../../docs/PHONE_ALARM_085.md). v7 matching Lua/ASI required. Notifications distinguish actual intercepted versus passed-through player-related robbery report calls; known bank sites use the requested Bank wording. In the app, Text P4sc4l shows the 10k quote with both reply choices. Optional native-card mode opens the same reply choices from an incoming phone text without an app tile; request through ViceMenu. Persistent native Contacts and messaging are not supported by the verified runtime. Real payment remains opt-in, game behavior unverified.

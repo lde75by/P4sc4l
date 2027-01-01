@@ -5,7 +5,7 @@ local c={fee=10000,minPreparationRealSeconds=60,maxPreparationRealSeconds=120,
     minDelayRealSeconds=120,maxDelayRealSeconds=300,cooldownGameMinutes=300,
     nativeAlarmHook=true,nativeDispatchIncident=true,showAlarmCountdown=true,
     unlockMode="Immediate",dialogueLanguage="en",previewBalance=50000}
-local d={quote="{fee} via {currency}",accepted="Accepted",ready="I hacked the comms network. it should take some time until they figure it out",busy="Busy",cooldown="Cooldown"}
+local d={quote="the usual fee would apply. thats 10k no matter the outcome of whatever you are planning to do. clear ?",replyYes="yes, go ahead",replyNo="hold on. have to rethink this",accepted="Accepted",ready="I hacked the comms network. it should take some time until they figure it out",busy="Busy",cooldown="Cooldown"}
 local function eq(a,b) assert(a==b,tostring(a).." ~= "..tostring(b)) end
 local function new(rng,s) return Core.new(c,s,function() end,rng) end
 local function buy(f) eq(f:offer().fee,10000); assert(f:accept()) end
@@ -39,6 +39,8 @@ local function phoneTest(custom,hasLogo,scenario)
     c.nativeHomeIcon=scenario=="installedIcon" and "auto" or custom
     local timer,poll,frame,unload,events
     local stored,card,registered=nil,nil,false
+    local cardSeq,cardOptions=0,nil
+    local notices={}
     local actions={};c.phoneMode=scenario=="cardOnly" and "native-card" or nil
     local epoch,real,layer=0,0,0
     local phoneOpen,mapOpen,inventoryOpen=false,false,false
@@ -63,13 +65,14 @@ local function phoneTest(custom,hasLogo,scenario)
             set=function(_,s)stored=s end},
         money=function(kind)eq(kind,"checking");return 98765 end,
         page=function()return {action=function(_,name,fn)actions[name]=fn end} end,
-        joaat=function()return 123 end,log=function(message)logs[#logs+1]=message end,notify=function()end,
+        joaat=function()return 123 end,log=function(message)logs[#logs+1]=message end,notify=function(message)notices[#notices+1]=message end,
+        hud={clear=function()end},
         phone_app_add=function(_,icon)eq(icon,custom and 0x66D55E93E992F9EB or 0x7F76BAFA77B67264);registered=true;return true end,phone_app_remove=function()registered=false end,
         phone_app_badge=function(_,value)badge=value end,
         phone={selected_app=function()count("phone");return 123 end,is_open=function()count("phone");return phoneOpen end,
             state=function()count("phone");return {open=phoneOpen,focused_app=123} end,
             show=function()count("show");return not showFails end,hide=function()end,
-            text=function(sender,message)card=message;return 7 end},
+            text=function(sender,message,options)card=message;cardOptions=options;cardSeq=cardSeq+1;return cardSeq end},
         layer_begin=function(id)if not id then layer=layer+1;id=layer end;drawn={};recorded[id]=drawn;return id end,layer_end=function()end,layer_free=function(id)assert(not freed[id], "double layer free");freed[id]=true end,
         texture=function(name) eq(name,"logo.png"); if hasLogo then return 0 end end,
         draw={rect=function()end,text=function(text)drawn[#drawn+1]=text end,layer=function(id)assert(not freed[id]);count("hud") end,
@@ -95,15 +98,27 @@ local function phoneTest(custom,hasLogo,scenario)
     dofile("vicehook/scripts/p4sc4l/main.lua")
     if scenario=="cardOnly" then
         timer();poll();assert(not registered);eq(calls.phone,0)
-        actions["Request dispatch quote"]();timer();assert(card:find("BuckMe",1,true))
-        actions["Accept quote"]();timer();eq(stored.phase,"preparing");eq(stored.balance,40000)
+        actions["Request dispatch quote"]();timer();eq(card,d.quote);assert(cardOptions.layer);eq(stored,nil)
+        events.phone_card(nil,{id=99});frame();eq(stored,nil)
+        phoneOpen=true;events.phone_card(nil,{id=cardSeq});frame()
+        keys.BACK=true;frame();keys.BACK=false;frame();eq(stored,nil)
+        phoneOpen=false;actions["Request dispatch quote"]();timer();eq(card,d.quote)
+        phoneOpen=true;events.phone_card(nil,{id=cardSeq});frame()
+        keys.ENTER=true;frame();keys.ENTER=false;frame();eq(stored.phase,"preparing");eq(stored.balance,40000)
+        events.phone_card(nil,{id=cardSeq});frame();eq(stored.balance,40000)
+        phoneOpen=false
         for i=1,121 do real=real+1000;poll();timer() end
         eq(stored.phase,"armed");eq(card,d.ready);assert(stored.unread)
         events.phone_card(nil,{id=99});assert(stored.unread)
-        events.phone_card(nil,{id=7});eq(stored.unread,false)
-        eq(calls.phone,0);unload();c.phoneMode=nil;c.nativeHomeIcon=nil;return
+        events.phone_card(nil,{id=cardSeq});eq(stored.unread,false)
+        unload();c.phoneMode=nil;c.nativeHomeIcon=nil;return
     end
     timer(); assert(registered);poll()
+    local notice=events["p4sc4l:dispatch:v7:alarm-notice"]
+    notice(nil,{site="175C7655",intercepted=false});eq(notices[#notices],"Bank alarm raised")
+    notice(nil,{site="175C7655",intercepted=true});eq(notices[#notices],"Bank alarm raised, but intercepted")
+    notice(nil,{site="FFFFFFFF",intercepted=false});eq(notices[#notices],"Robbery alarm raised")
+    notice(nil,{site="bad",intercepted=true});eq(#notices,3)
     -- Frame callbacks in free roam must not call phone, clock, game-state or input APIs.
     if scenario=="performance" then
         local baseline=calls.phone
@@ -133,8 +148,8 @@ local function phoneTest(custom,hasLogo,scenario)
         poll(); eq(calls.show,before+2)
     else open() end
     press("ENTER") -- request central dispatch
-    assert(table.concat(drawn," "):find("Central dispatch",1,true))
-    assert(table.concat(drawn," "):find("10,000 via BuckMe",1,true))
+    assert(table.concat(drawn," "):find("the usual fee would apply.",1,true))
+    assert(table.concat(drawn," "):find("yes, go ahead",1,true))
     press("ENTER") -- accept preview quote after returning from map
     eq(stored.balance,40000)
     eq(stored.phase,"preparing");eq(stored.scope,"dispatch")
@@ -151,22 +166,22 @@ local function phoneTest(custom,hasLogo,scenario)
     assert(not stored.cardPending)
     if scenario=="native" then
         local token
-        for _,e in ipairs(emitted) do if e[1]=="p4sc4l:dispatch:v6:control" then token=e[2]:match("^([^|]+)|A|") or token end end
+        for _,e in ipairs(emitted) do if e[1]=="p4sc4l:dispatch:v7:control" then token=e[2]:match("^([^|]+)|A|") or token end end
         assert(token)
-        events["p4sc4l:dispatch:v6:ready"](nil,true)
-        events["p4sc4l:dispatch:v6:started"](nil,{token="stale",kind="robbery-report"});eq(stored.phase,"armed")
-        events["p4sc4l:dispatch:v6:started"](nil,{token=token,kind="unverified"});eq(stored.phase,"armed")
-        events["p4sc4l:dispatch:v6:started"](nil,{token=token,kind="robbery-report"})
+        events["p4sc4l:dispatch:v7:ready"](nil,true)
+        events["p4sc4l:dispatch:v7:started"](nil,{token="stale",kind="robbery-report"});eq(stored.phase,"armed")
+        events["p4sc4l:dispatch:v7:started"](nil,{token=token,kind="unverified"});eq(stored.phase,"armed")
+        events["p4sc4l:dispatch:v7:started"](nil,{token=token,kind="robbery-report"})
         eq(stored.phase,"effect");eq(stored.nativeWindow,true)
         poll();assert(table.concat(drawn," "):find("ALARM HOLD ONLY",1,true))
         local before=stored.remaining;frame();assert(calls.hud>0)
         real=real+1000;timer();eq(stored.remaining,before-1)
-        events["p4sc4l:dispatch:v6:started"](nil,{token=token,kind="robbery-report"});eq(stored.remaining,before-1)
+        events["p4sc4l:dispatch:v7:started"](nil,{token=token,kind="robbery-report"});eq(stored.remaining,before-1)
         for i=1,301 do real=real+1000;poll();timer() end
         eq(stored.phase,"cooldown")
         local found=false;for _,e in ipairs(emitted) do if e[2]==token.."|D" then found=true end end;assert(found)
     elseif scenario=="incident" or scenario=="directSight" or scenario=="preStars" or scenario=="invalid" then
-        events["p4sc4l:dispatch:v6:incident-ready"](nil,true);poll()
+        events["p4sc4l:dispatch:v7:incident-ready"](nil,true);poll()
         -- A directly witnessed incident must be left alone.
         wanted=3;seen=true;poll();eq(stored.phase,"armed");eq(#writes,0)
         wanted=0;poll();seen=false
@@ -180,10 +195,10 @@ local function phoneTest(custom,hasLogo,scenario)
         mapOpen=false;inventoryOpen=true;poll();real=real+1000;timer();eq(#writes,1);eq(stored.remaining,before)
         inventoryOpen=false;poll()
         local token
-        for _,e in ipairs(emitted) do if e[1]=="p4sc4l:dispatch:v6:control" then token=e[2]:match("^([^|]+)|A|") or token end end
+        for _,e in ipairs(emitted) do if e[1]=="p4sc4l:dispatch:v7:control" then token=e[2]:match("^([^|]+)|A|") or token end end
         assert(token)
         local beforeAlarm=stored.remaining
-        events["p4sc4l:dispatch:v6:started"](nil,{token=token,kind="robbery-report"})
+        events["p4sc4l:dispatch:v7:started"](nil,{token=token,kind="robbery-report"})
         eq(stored.remaining,beforeAlarm);eq(stored.source,"incident")
         if scenario=="directSight" then
             seen=true;poll();eq(stored.phase,"cooldown");eq(writes[#writes],true)

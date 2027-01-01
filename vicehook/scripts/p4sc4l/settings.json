@@ -15,5 +15,8 @@
   "experimentalBuckMeDebit": false,
   "phoneMode": "app",
   "nativePursuerCheck": true,
-  "nativeCopDispatch": true
+  "nativeCopDispatch": true,
+  "bankAlarmSites": [
+    "175C7655"
+  ]
 }

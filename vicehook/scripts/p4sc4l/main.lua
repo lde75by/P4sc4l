@@ -4,6 +4,8 @@ local Countdown=require("countdown")
 local NativeBridge=require("native_bridge")
 local Incident=require("dispatch_incident")
 local Payment=require("payment")
+local AlarmNotice=require("alarm_notice")
+local PhoneReply=require("phone_reply")
 local function json(name)
     local data,why=vh.json.decode(assert(vh.read_file(name),"Missing "..name))
     return assert(data,why)
@@ -13,6 +15,8 @@ local cardOnly=config.phoneMode=="native-card"
 local payment=Payment.new(vh)
 Core.validate(config)
 local dialog=json("dialogue."..config.dialogueLanguage..".json")
+local alarmNotice=AlarmNotice.new(vh,config)
+vh.on("p4sc4l:dispatch:v7:alarm-notice",function(_,v) alarmNotice(v) end)
 local STORAGE="p4sc4l_preview_v1"
 local service=Core.new(config,vh.store.get(STORAGE,nil),function(s) vh.store.set(STORAGE,s) end)
 -- One-time migration: an armed assignment from v0.2 gets its native card retried.
@@ -108,7 +112,7 @@ local function render()
         vh.draw.text(config.experimentalBuckMeDebit==true and "LIVE PAY" or "PREVIEW",0.92,0.105,0.023,COLORS.accent,2)
         local y=0.185
         for _,line in ipairs(wrap(body,32)) do
-            if y>0.48 then break end
+            if y>0.55 then break end
             vh.draw.text(line,0.075,y,0.029,COLORS.text)
             y=y+0.043
         end
@@ -161,27 +165,36 @@ vh.on("wanted_changed",function(_,v)
     if type(v)=="table" then vh.log("P4sc4l dispatch: wanted event "..tostring(v.was).." -> "..tostring(v.level)) end
     if bridge.incidentReady then stateCache=vh.game_state();incident:poll(stateCache,true) end
 end)
+-- Both entry points share one quote and one payment transaction.
+local function quoteText(q)
+    if q.fee==10000 then return dialog.quote end
+    return ("the usual fee would apply. thats %d no matter the outcome of whatever you are planning to do. clear ?"):format(q.fee)
+end
+local function acceptDispatch()
+    local realPayment=config.experimentalBuckMeDebit==true
+    if realPayment and not (bridge.ready and bridge.incidentReady) then
+        service:decline();bridge:probe();return false,"Native service not ready. No BuckMe charged."
+    end
+    local ok,reason=service:accept(realPayment and function(fee) return payment:charge(fee) end or nil)
+    if ok then
+        lastEpoch,lastReal=nil,nil;updateBadge()
+        vh.log(string.format("P4sc4l: preparation: %.0f gameplay sec.",service.s.remaining))
+    end
+    return ok,ok and dialog.accepted or reason or "Preview funds exhausted. No actual BuckMe charged."
+end
+local reply=PhoneReply.new(vh,function()
+    local _,message=acceptDispatch()
+    statusCardPending=message
+end,function() service:decline() end)
 local function offerDispatch()
     local q=service:offer()
     if not q then return home() end
-    local formattedFee=tostring(q.fee):reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,","")
-    local quote=dialog.quote:gsub("{fee}",formattedFee):gsub("{currency}","BuckMe")
-    local realPayment=config.experimentalBuckMeDebit==true
-    ui("quote","Central dispatch. "..quote..(realPayment and " Experimental real debit." or " Preview: no real debit."),{
-        row(realPayment and "Accept and pay" or "Accept preview",function()
-            if realPayment and not (bridge.ready and bridge.incidentReady) then
-                service:decline();bridge:probe()
-                return ui("result","Native service not ready. No BuckMe charged.",{row("Back",home)})
-            end
-            local ok,reason=service:accept(realPayment and function(fee) return payment:charge(fee) end or nil)
-            if ok then
-                lastEpoch,lastReal=nil,nil
-                updateBadge()
-                vh.log(string.format("P4sc4l: preparation: %.0f gameplay sec.",service.s.remaining))
-            end
-            ui("result",ok and dialog.accepted or reason or "Preview funds exhausted. No actual BuckMe charged.",{row("Back",home)})
+    ui("quote",quoteText(q)..(config.experimentalBuckMeDebit==true and " Real debit." or " Preview only."),{
+        row(dialog.replyYes,function()
+            local _,message=acceptDispatch()
+            ui("result",message,{row("Back",home)})
         end),
-        row("Decline",function() service:decline(); home() end)
+        row(dialog.replyNo,function() service:decline(); home() end)
     })
 end
 local function checking()
@@ -202,7 +215,7 @@ home=function()
     if s.phase=="available" then
         if s.paymentPending then return ui("home","Payment unresolved. Check your BuckMe balance and reconcile before retrying.",{row("Close",close)}) end
         ui("home","BuckMe checking: "..checking()..(config.experimentalBuckMeDebit==true and ". Experimental real debit enabled." or ". Preview only: no real charge."),{
-            row("Disrupt police dispatch",offerDispatch),row("Inbox",inbox),row("Close",close)})
+            row("Text P4sc4l",offerDispatch),row("Inbox",inbox),row("Close",close)})
     elseif s.phase=="armed" then
         local native=config.nativeAlarmHook==true and bridge.armedAck
         local info=bridge.incidentReady and "Experimental incident dispatch ready." or native and "Alarm bridge armed." or "Native bridge awaiting acknowledgement."
@@ -292,6 +305,7 @@ local NAV_KEYS={"UP","DOWN","ENTER","BACK"}
 vh.on_frame(function()
     -- Only one cached draw call during active windows; otherwise no HUD work.
     if hudAllowed and not chosen then countdown:draw() end
+    if reply.opened then reply:frame();return end
     if not chosen then return end
     if not phoneFocused() then close(); return end
     local pad=vh.pad() or {}
@@ -353,6 +367,7 @@ vh.every(1000,function()
     -- API success means queued, not guaranteed displayed. Keep inbox and badge as fallbacks.
     -- Explicit native-card status/quote requests wait for free roam, without
     -- polling the full phone heap or showing UI over loading screens.
+    if reply.pending or reply.id then reply:poll(vh.game_state()) end
     if statusCardPending then
         local now=vh.ticks()
         local state=vh.game_state()
@@ -394,6 +409,7 @@ end)
 -- Opening a native card is a verified acknowledgement of our own message.
 -- No mutation of the game's Contacts, Reminders or WhatUp store.
 vh.on("phone_card",function(_,v)
+    if reply:openedCard(v) then return end
     if type(v)=="table" and cardId and v.id==cardId then
         service.s.unread=false;service:save();updateBadge()
         vh.log("P4sc4l: native text card opened by player")
@@ -401,25 +417,33 @@ vh.on("phone_card",function(_,v)
 end)
 if type(vh.page)=="function" then
     local menu=vh.page("P4sc4l")
-    local quotePending=false
     menu:action("Probe native phone (open phone next)",function() phoneProbePending=true;if cardOnly then vh.phone.is_open() end;vh.notify("P4sc4l: open the phone to read capabilities once") end)
     if cardOnly then
     menu:action("Request dispatch quote",function()
         if not unlocked() then return vh.notify("P4sc4l: contact locked") end
-        local q=service:offer();quotePending=q~=nil
-        statusCardPending=q and ("$"..q.fee.." BuckMe. Accept quote in ViceMenu to confirm.") or "Unavailable right now."
-        vh.notify("P4sc4l: phone text queued; close ViceMenu")
+        if reply.id or reply.pending then return vh.notify("P4sc4l: quote already pending") end
+        local q=service:offer()
+        if not q then return vh.notify("P4sc4l: unavailable right now") end
+        local text=quoteText(q)
+        local layer=record(function()
+            vh.draw.rect(0,0,1,1,COLORS.bg)
+            vh.draw.rect(0,0,1,0.12,COLORS.header)
+            vh.draw.text("P4sc4l",0.07,0.045,0.05,COLORS.text)
+            local y=0.16
+            for _,line in ipairs(wrap(text,30)) do
+                vh.draw.text(line,0.07,y,0.029,COLORS.text);y=y+0.045
+            end
+            vh.draw.text(config.experimentalBuckMeDebit==true and "Real BuckMe debit" or "Preview only - no real debit",0.07,y+0.03,0.025,COLORS.muted)
+            vh.draw.rect(0.055,0.60,0.89,0.10,COLORS.selected)
+            vh.draw.text("A / ENTER: "..dialog.replyYes,0.08,0.635,0.027,COLORS.accent)
+            vh.draw.rect(0.055,0.72,0.89,0.13,COLORS.row)
+            vh.draw.text("B / BACK:",0.08,0.735,0.025,COLORS.muted)
+            vh.draw.text(dialog.replyNo,0.08,0.78,0.027,COLORS.text)
+        end)
+        reply:request(text,layer)
+        vh.notify("P4sc4l: close ViceMenu; open phone when text arrives")
     end)
-    menu:action("Accept quote",function()
-        if not quotePending then return vh.notify("P4sc4l: request a quote first") end
-        quotePending=false
-        if config.experimentalBuckMeDebit==true and not(bridge.ready and bridge.incidentReady) then service:decline();bridge:probe();return vh.notify("Native service not ready; no debit") end
-        local ok,reason=service:accept(config.experimentalBuckMeDebit==true and function(fee) return payment:charge(fee) end or nil)
-        if ok then lastEpoch,lastReal=nil,nil;vh.log("P4sc4l: native-card assignment accepted") end
-        statusCardPending=ok and dialog.accepted or reason or "Insufficient funds."
-        vh.notify("P4sc4l: phone text queued; close ViceMenu")
-    end)
-    menu:action("Decline quote",function() quotePending=false;service:decline() end)
+    menu:action("Cancel pending quote",function() reply:clear(true) end)
     menu:action("Read status",function()
         local s=service.s
         statusCardPending=s.phase..(s.inbox and (" | "..dialog.ready) or "")
@@ -429,10 +453,11 @@ if type(vh.page)=="function" then
 end
 vh.on_unload(function()
     if cardId and vh.hud and type(vh.hud.clear)=="function" then vh.hud.clear(cardId,"card") end
+    reply:clear(true)
     incident:restore("mod unload");bridge:clear();countdown:clear();service:save(); hide()
     if contentLayer then vh.layer_free(contentLayer) end
     if titleLayer then vh.layer_free(titleLayer) end
     if attached then vh.phone_app_remove(APP) end
 end)
 refreshCountdown()
-vh.log("P4sc4l v0.8.4: site-aware alarm interception; experimental incident dispatch and robbery alarm bridge; real debit opt-in only.")
+vh.log("P4sc4l v0.8.5: native report notices and phone-card replies; real debit opt-in only.")

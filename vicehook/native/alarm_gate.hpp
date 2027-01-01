@@ -6,6 +6,23 @@
 
 namespace p4 {
 struct Call { uint64_t location{}, actorA{}, actorB{}, ownerA{}, ownerB{}; };
+inline bool matches(Call c,uint64_t a,uint64_t b,uint32_t site) noexcept {
+    return uint32_t(c.location)!=0 && (a||b) && (c.actorA||c.actorB) &&
+        ((c.actorA==a && c.actorB==b) || (site && site==uint32_t(c.location)));
+}
+struct Notice { uint32_t site{}; bool intercepted{}; uint64_t at{}; };
+// Fixed storage, coalesced by site and outcome; callers hold the adapter lock.
+class Notices {
+    std::array<Notice,16> recent{}, queue{}; size_t next{}, count{};
+public:
+    void push(uint32_t site,bool intercepted,uint64_t at) noexcept {
+        if(!site || count==queue.size()) return;
+        for(const auto& n:recent) if(n.site==site && n.intercepted==intercepted && at-n.at<15000) return;
+        Notice n{site,intercepted,at}; recent[next++%recent.size()]=n; queue[count++]=n;
+    }
+    size_t drain(std::array<Notice,16>& out) noexcept { out=queue; auto n=count; count=0; return n; }
+    void reset() noexcept { recent={};queue={};count=next=0; }
+};
 struct Batch { std::array<Call,32> calls{}; size_t count{}; std::string token; };
 
 // All access is serialized by the adapter. No game calls, allocation, or waits
@@ -20,11 +37,9 @@ public:
         token=id; duration=sec; armed=true; spent=false; return true;
     }
     bool hold(Call call, uint64_t playerA, uint64_t playerB, uint32_t playerSite=0) noexcept {
-        if ((!armed && !active) || !(playerA || playerB) || !(call.actorA||call.actorB)) return false;
-        const bool sameActor=call.actorA==playerA && call.actorB==playerB;
+        if ((!armed && !active) || !matches(call,playerA,playerB,playerSite)) return false;
         // An NPC can trigger a robbery alarm. Only accept that actor when a
         // fresh native sample identifies the exact same site as the player.
-        if (!sameActor && (!playerSite || playerSite!=static_cast<uint32_t>(call.location))) return false;
         call.ownerA=playerA;call.ownerB=playerB;
         const auto key=static_cast<uint32_t>(call.location);
         // A nonzero location identifies an observed in-game robbery report.

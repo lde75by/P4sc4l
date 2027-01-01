@@ -25,5 +25,14 @@ int main() {
     assert(g.release().count==0);
     assert(!g.arm("job2",120)); // an expired armed token cannot restart
     assert(g.arm("job3",120));
+    assert(p4::matches({0x175C7655,8,9},7,9,0x175C7655));
+    assert(!p4::matches({0x175C7655,8,9},7,9,0x11111111));
+    p4::Notices notices;
+    std::array<p4::Notice,16> out{};
+    notices.push(0x175C7655,false,1000);notices.push(0x175C7655,false,2000);
+    notices.push(0x175C7655,true,2001);
+    assert(notices.drain(out)==2 && !out[0].intercepted && out[1].intercepted);
+    notices.push(0x175C7655,false,16000);assert(notices.drain(out)==1);
+    notices.reset();notices.push(0x175C7655,true,16001);assert(notices.drain(out)==1);
     std::cout << "Native alarm gate tests passed\n";
 }
