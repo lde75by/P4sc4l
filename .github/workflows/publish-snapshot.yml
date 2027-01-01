@@ -1,0 +1,37 @@
+name: Publish v0.8.4 snapshot
+on:
+  push:
+    branches: ['release/0.8.4']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cda79116ab2acb983a81f86ba8315027b2026e89
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet run --project tests/P4sc4l.Tests/P4sc4l.Tests.csproj -c Release
+      - run: cmake -S vicehook/native -B vicehook/native/build -A x64
+      - run: cmake --build vicehook/native/build --config Release
+      - run: ctest --test-dir vicehook/native/build -C Release --output-on-failure
+      - shell: pwsh
+        run: |
+          New-Item -ItemType Directory package
+          Copy-Item -Recurse vicehook/scripts package/scripts
+          Copy-Item vicehook/native/build/Release/P4sc4lAlarm.asi package/
+          Copy-Item vicehook/README.md package/INSTALL.md
+          New-Item -ItemType Directory package/native
+          Copy-Item vicehook/native/README.md package/native/
+          Copy-Item vicehook/native/LICENSE-ViceHook.txt package/
+          Copy-Item PROJECT.md package/
+          Copy-Item docs/ALARM_PHONE_RESEARCH_084.md package/
+          Copy-Item -Recurse vicehook/home-icon package/
+          Copy-Item vicehook/Install-HomeIcon.cmd,vicehook/Install-HomeIcon.ps1 package/
+          Compress-Archive -Path package/* -DestinationPath P4sc4l-v0.8.4-Windows-x64.zip
+          gh release create v0.8.4 P4sc4l-v0.8.4-Windows-x64.zip --target cda79116ab2acb983a81f86ba8315027b2026e89 --title "v0.8.4 - Incident dispatch and native phone cards" --notes "Raw native result normalization, alternate validated law-key lookup, complementary incident dispatch controls, pursuer detection, alarm-only versus dispatch-hold HUD, v6 bridge, lazy phone observer and optional no-app native-card mode. 17 Lua mock groups and portable gate tests passed locally. Persistent contact/reminder/message insertion is not implemented. Live game validation pending. Replace both Lua and ASI; offline story mode only."
+        env:
+          GH_TOKEN: ${{ github.token }}
