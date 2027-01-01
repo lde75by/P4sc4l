@@ -18,6 +18,8 @@ function M.validate(c)
     assert(whole(c.previewBalance) and c.previewBalance>=0,"Invalid preview balance")
     assert(c.unlockMode=="Immediate" or c.unlockMode=="Mission","Invalid unlock mode")
     assert(c.experimentalBuckMeDebit==nil or type(c.experimentalBuckMeDebit)=="boolean","Invalid payment setting")
+    assert(c.phoneMode==nil or c.phoneMode=="app" or c.phoneMode=="native-card","Invalid phone mode")
+    for _,k in ipairs({"nativePursuerCheck","nativeCopDispatch"}) do assert(c[k]==nil or type(c[k])=="boolean","Invalid "..k) end
     assert(type(c.dialogueLanguage)=="string" and c.dialogueLanguage:match("^[%w%-]+$"),"Invalid language")
 
 end

@@ -216,7 +216,7 @@ void release(const char* reason) {
         replaying=true;nativeInit(kAlarm);nativePush64(c.location);nativePush64(c.actorA);nativePush64(c.actorB);nativeCall();replaying=false;
     }
     char msg[256];std::snprintf(msg,sizeof(msg),"{\"token\":\"%s\",\"reason\":\"%s\"}",batch.token.c_str(),reason);
-    eventEmit("p4sc4l:dispatch:v5:finished",msg);
+    eventEmit("p4sc4l:dispatch:v6:finished",msg);
     if(batch.count)log("P4sc4lAlarm: deferred game alarm replay attempted.");
 }
 bool number(const std::string& s,unsigned& value,int base=10){
@@ -248,12 +248,12 @@ void control(const char*,const char* json,void*) {
     if(ok){
         if(first){{std::lock_guard<std::mutex> g(lock);trackedSite=0;sampleAt=0;}refreshPlayer();log("P4sc4lAlarm: robbery gate armed by Lua.");}
         char msg[128];std::snprintf(msg,sizeof(msg),"{\"token\":\"%s\"}",f[0].c_str());
-        eventEmit("p4sc4l:dispatch:v5:armed",msg);
+        eventEmit("p4sc4l:dispatch:v6:armed",msg);
     }
 }
 void hello(const char*,const char*,void*){
-    eventEmit("p4sc4l:dispatch:v5:ready",available?"true":"false");
-    eventEmit("p4sc4l:dispatch:v5:incident-ready",incidentAvailable?"true":"false");
+    eventEmit("p4sc4l:dispatch:v6:ready",available?"true":"false");
+    eventEmit("p4sc4l:dispatch:v6:incident-ready",incidentAvailable?"true":"false");
 }
 void reset(const char*,const char*,void*){if(available)release("session-change");}
 
@@ -266,7 +266,7 @@ void scriptMain(){
     alarmStateAvailable=nativeExists(kActive)!=FALSE;
     entityExistsAvailable=nativeExists(kExists)!=FALSE;
     incidentAvailable=getGameVersion()==kBuild&&nativeExists(kPlayer)&&nativeExists(0x2BEDDB95C60D4E45ull)&&nativeExists(0xF6740262543ACD06ull)&&
-        nativeExists(0xC6083B9EAAA46238ull)&&nativeExists(0x6FD10A05F266475Dull)&&nativeExists(0x37C62CA51CFFFBFFull);
+        nativeExists(0xC6083B9EAAA46238ull)&&nativeExists(0x6FD10A05F266475Dull)&&nativeExists(0x37C62CA51CFFFBFFull)&&nativeExists(0x7042B9CCAD69C9ECull)&&nativeExists(0x6CD3654A4EA32D06ull);
     log(incidentAvailable?"P4sc4lAlarm: incident dispatch natives present (behavior unverified).":"P4sc4lAlarm: incident dispatch natives unavailable.");
     if(getGameVersion()==kBuild&&nativeExists(kAlarm)&&nativeExists(kPlayer)){
         try {
@@ -287,9 +287,9 @@ void scriptMain(){
         watch(kStateRva,kSiteState,detourState,originalState,"site-state");
         watch(kReactionRva,kReaction,detourReaction,originalReaction,"ped-reaction");
     }
-    const int sub=eventSubscribe(self,"p4sc4l:dispatch:v5:control",control,nullptr);
-    const int hi=eventSubscribe(self,"p4sc4l:dispatch:v5:hello",hello,nullptr);
-    log(sub>0&&hi>0?"P4sc4lAlarm: v5 event subscriptions ready.":"P4sc4lAlarm: event subscription failed.");
+    const int sub=eventSubscribe(self,"p4sc4l:dispatch:v6:control",control,nullptr);
+    const int hi=eventSubscribe(self,"p4sc4l:dispatch:v6:hello",hello,nullptr);
+    log(sub>0&&hi>0?"P4sc4lAlarm: v6 event subscriptions ready.":"P4sc4lAlarm: event subscription failed.");
     if(sub<=0||hi<=0){available=false;incidentAvailable=false;}
     eventSubscribe(self,"mods_reloading",reset,nullptr);
     eventSubscribe(self,"player_died",reset,nullptr);
@@ -340,11 +340,13 @@ void scriptMain(){
                     const int active=alarmActive(probeSite);
                     if(probeSite!=lastSite||active!=lastAlarm){
                         char line[128];std::snprintf(line,sizeof(line),"P4sc4lAlarm: site %08X alarm active=%s",probeSite,active==1?"true":active==0?"false":"unknown");
-                        log(line);lastSite=probeSite;lastAlarm=active;
+                        log(line);
+                        if(active==1){bool holding;{std::lock_guard<std::mutex> g(lock);holding=gate.active;}if(holding)log("P4sc4lAlarm: engine alarm flag active during held robbery calls; alternate path not intercepted.");}
+                        lastSite=probeSite;lastAlarm=active;
                     }
                 }
                 if(expired)release("heartbeat-or-ack-lost");
-                else if(msg[0]){log("P4sc4lAlarm: queued robbery event; notifying Lua.");eventEmit("p4sc4l:dispatch:v5:started",msg);}
+                else if(msg[0]){log("P4sc4lAlarm: queued robbery event; notifying Lua.");eventEmit("p4sc4l:dispatch:v6:started",msg);}
             }else{playerMs=100;notifyMs=0;lastSite=0;lastAlarm=-2;}
         }
         scriptWait(engaged?0:100);

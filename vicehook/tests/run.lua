@@ -39,6 +39,7 @@ local function phoneTest(custom,hasLogo,scenario)
     c.nativeHomeIcon=scenario=="installedIcon" and "auto" or custom
     local timer,poll,frame,unload,events
     local stored,card,registered=nil,nil,false
+    local actions={};c.phoneMode=scenario=="cardOnly" and "native-card" or nil
     local epoch,real,layer=0,0,0
     local phoneOpen,mapOpen,inventoryOpen=false,false,false
     local keys={}
@@ -61,6 +62,7 @@ local function phoneTest(custom,hasLogo,scenario)
         store={get=function(k,default)if k=="p4sc4l_preview_v1" then return stored or default end return default end,
             set=function(_,s)stored=s end},
         money=function(kind)eq(kind,"checking");return 98765 end,
+        page=function()return {action=function(_,name,fn)actions[name]=fn end} end,
         joaat=function()return 123 end,log=function(message)logs[#logs+1]=message end,notify=function()end,
         phone_app_add=function(_,icon)eq(icon,custom and 0x66D55E93E992F9EB or 0x7F76BAFA77B67264);registered=true;return true end,phone_app_remove=function()registered=false end,
         phone_app_badge=function(_,value)badge=value end,
@@ -81,7 +83,7 @@ local function phoneTest(custom,hasLogo,scenario)
             if name=="CLOCK::VI_GET_CLOCK_EPOCH_SECONDS" then count("clock");return epoch
             elseif name==0x6471F11FF69D8A77 then return "ped"
             elseif name==0xF6740262543ACD06 then return wanted
-            elseif name==0xC6083B9EAAA46238 then eq(hash,"ped");eq(a,0);eq(b,false);return (wanted>0 or preStars) and incidentId or -1
+            elseif name==0xC6083B9EAAA46238 then eq(hash,"ped");assert(a==0 or a==1 or a==298468673);eq(b,false);return (wanted>0 or preStars) and incidentId or -1
             elseif name==0x2BEDDB95C60D4E45 then eq(hash,incidentId);return valid
             elseif name==0xD7790B74961E7E88 then return witness
             elseif name==0x6FD10A05F266475D then return seen
@@ -91,6 +93,16 @@ local function phoneTest(custom,hasLogo,scenario)
         game_time=function()count("real");return real end,ticks=function()return real end
     }
     dofile("vicehook/scripts/p4sc4l/main.lua")
+    if scenario=="cardOnly" then
+        timer();poll();assert(not registered);eq(calls.phone,0)
+        actions["Request dispatch quote"]();timer();assert(card:find("BuckMe",1,true))
+        actions["Accept quote"]();timer();eq(stored.phase,"preparing");eq(stored.balance,40000)
+        for i=1,121 do real=real+1000;poll();timer() end
+        eq(stored.phase,"armed");eq(card,d.ready);assert(stored.unread)
+        events.phone_card(nil,{id=99});assert(stored.unread)
+        events.phone_card(nil,{id=7});eq(stored.unread,false)
+        eq(calls.phone,0);unload();c.phoneMode=nil;c.nativeHomeIcon=nil;return
+    end
     timer(); assert(registered);poll()
     -- Frame callbacks in free roam must not call phone, clock, game-state or input APIs.
     if scenario=="performance" then
@@ -100,9 +112,9 @@ local function phoneTest(custom,hasLogo,scenario)
         eq(calls.phone,baseline); eq(calls.pad,0); eq(calls.show,0)
         for i=1,10 do timer() end
         eq(calls.clock,0); eq(calls.real,0); eq(calls.gameState,gameStateBaseline)
-        phoneOpen=true; poll(); eq(calls.show,1)
+        phoneOpen=true; poll(); poll(); eq(calls.show,1)
         for i=1,600 do frame() end
-        eq(calls.phone,baseline+2); eq(calls.pad,0); eq(calls.show,1)
+        eq(calls.phone,baseline+3); eq(calls.pad,0); eq(calls.show,1)
         phoneOpen=false; poll()
     end
     local function open()
@@ -139,22 +151,22 @@ local function phoneTest(custom,hasLogo,scenario)
     assert(not stored.cardPending)
     if scenario=="native" then
         local token
-        for _,e in ipairs(emitted) do if e[1]=="p4sc4l:dispatch:v5:control" then token=e[2]:match("^([^|]+)|A|") or token end end
+        for _,e in ipairs(emitted) do if e[1]=="p4sc4l:dispatch:v6:control" then token=e[2]:match("^([^|]+)|A|") or token end end
         assert(token)
-        events["p4sc4l:dispatch:v5:ready"](nil,true)
-        events["p4sc4l:dispatch:v5:started"](nil,{token="stale",kind="robbery-report"});eq(stored.phase,"armed")
-        events["p4sc4l:dispatch:v5:started"](nil,{token=token,kind="unverified"});eq(stored.phase,"armed")
-        events["p4sc4l:dispatch:v5:started"](nil,{token=token,kind="robbery-report"})
+        events["p4sc4l:dispatch:v6:ready"](nil,true)
+        events["p4sc4l:dispatch:v6:started"](nil,{token="stale",kind="robbery-report"});eq(stored.phase,"armed")
+        events["p4sc4l:dispatch:v6:started"](nil,{token=token,kind="unverified"});eq(stored.phase,"armed")
+        events["p4sc4l:dispatch:v6:started"](nil,{token=token,kind="robbery-report"})
         eq(stored.phase,"effect");eq(stored.nativeWindow,true)
-        poll();assert(table.concat(drawn," "):find("ALARM IN",1,true))
+        poll();assert(table.concat(drawn," "):find("ALARM HOLD ONLY",1,true))
         local before=stored.remaining;frame();assert(calls.hud>0)
         real=real+1000;timer();eq(stored.remaining,before-1)
-        events["p4sc4l:dispatch:v5:started"](nil,{token=token,kind="robbery-report"});eq(stored.remaining,before-1)
+        events["p4sc4l:dispatch:v6:started"](nil,{token=token,kind="robbery-report"});eq(stored.remaining,before-1)
         for i=1,301 do real=real+1000;poll();timer() end
         eq(stored.phase,"cooldown")
         local found=false;for _,e in ipairs(emitted) do if e[2]==token.."|D" then found=true end end;assert(found)
     elseif scenario=="incident" or scenario=="directSight" or scenario=="preStars" or scenario=="invalid" then
-        events["p4sc4l:dispatch:v5:incident-ready"](nil,true);poll()
+        events["p4sc4l:dispatch:v6:incident-ready"](nil,true);poll()
         -- A directly witnessed incident must be left alone.
         wanted=3;seen=true;poll();eq(stored.phase,"armed");eq(#writes,0)
         wanted=0;poll();seen=false
@@ -168,10 +180,10 @@ local function phoneTest(custom,hasLogo,scenario)
         mapOpen=false;inventoryOpen=true;poll();real=real+1000;timer();eq(#writes,1);eq(stored.remaining,before)
         inventoryOpen=false;poll()
         local token
-        for _,e in ipairs(emitted) do if e[1]=="p4sc4l:dispatch:v5:control" then token=e[2]:match("^([^|]+)|A|") or token end end
+        for _,e in ipairs(emitted) do if e[1]=="p4sc4l:dispatch:v6:control" then token=e[2]:match("^([^|]+)|A|") or token end end
         assert(token)
         local beforeAlarm=stored.remaining
-        events["p4sc4l:dispatch:v5:started"](nil,{token=token,kind="robbery-report"})
+        events["p4sc4l:dispatch:v6:started"](nil,{token=token,kind="robbery-report"})
         eq(stored.remaining,beforeAlarm);eq(stored.source,"incident")
         if scenario=="directSight" then
             seen=true;poll();eq(stored.phase,"cooldown");eq(writes[#writes],true)
@@ -193,6 +205,29 @@ local function phoneTest(custom,hasLogo,scenario)
     end
     c.nativeHomeIcon=nil
 end
+tests["Raw incident cells, alternate law key, dual gates and active police detection"]=function()
+    local Incident=require("dispatch_incident")
+    eq(Incident.int32(0xffffffff),-1);eq(Incident.flag(0),false);eq(Incident.flag(1),true);eq(Incident.flag(5),nil)
+    local stars,rawValid,seen,pursuers,now=0,1,0,0,0
+    local writes,logs={},{}
+    local svc=new(math.min);svc:offer();assert(svc:accept());svc:advance(0,120)
+    local mod=Incident.new({ticks=function()return now end,log=function(s)logs[#logs+1]=s end,on=function()end,
+        native=function(id,ped,key,include)
+            if id==0x6471F11FF69D8A77 then return "ped"
+            elseif id==0xF6740262543ACD06 then return stars
+            elseif id==0xC6083B9EAAA46238 then return stars>0 and key==298468673 and 42 or 0xffffffff
+            elseif id==0x2BEDDB95C60D4E45 then eq(ped,42);return rawValid
+            elseif id==0x6FD10A05F266475D then return seen
+            elseif id==0xD7790B74961E7E88 then return 1
+            elseif id==0x6CD3654A4EA32D06 then return pursuers
+            elseif id==0x37C62CA51CFFFBFF or id==0x7042B9CCAD69C9EC then eq(ped,42);writes[#writes+1]={id,key}
+            else error("unexpected native") end
+        end},svc,{nativeDispatchIncident=true,nativeCopDispatch=true,nativePursuerCheck=true},function()end)
+    mod:poll({free=true});stars=3;now=100;mod:poll({free=false},true)
+    eq(mod.held,42);eq(mod.heldKey,298468673);eq(svc.s.phase,"effect");eq(#writes,2);eq(writes[1][2],false);eq(writes[2][2],false)
+    pursuers=1;now=700;mod:poll({free=true});eq(svc.s.phase,"cooldown");eq(#writes,4);eq(writes[3][2],true);eq(writes[4][2],true)
+end
+tests["Native-card mode commissions jobs and acknowledges native card without home observer"]=function() phoneTest(false,true,"cardOnly") end
 tests["ViceHook mock phone screen, dispatch selection, logo and native card"]=function() phoneTest(false,true) end
 tests["Custom native home tile key"]=function() phoneTest(true,true) end
 tests["Missing logo keeps app usable"]=function() phoneTest(false,false) end

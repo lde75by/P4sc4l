@@ -9,6 +9,7 @@ local function json(name)
     return assert(data,why)
 end
 local config=json("settings.json")
+local cardOnly=config.phoneMode=="native-card"
 local payment=Payment.new(vh)
 Core.validate(config)
 local dialog=json("dialogue."..config.dialogueLanguage..".json")
@@ -37,13 +38,16 @@ if config.nativeHomeIcon=="auto" then
 end
 local ICON=(config.nativeHomeIcon==true or installed) and CUSTOM_ICON or DEFAULT_ICON
 local logo
-if type(vh.texture)=="function" then
+if not cardOnly and type(vh.texture)=="function" then
     local ok,id=pcall(vh.texture,"logo.png")
     if ok and type(id)=="number" and id>=0 then logo=id end
 end
-if logo==nil then vh.log("P4sc4l: logo.png unavailable; using text-only header.") end
+if logo==nil and not cardOnly then vh.log("P4sc4l: logo.png unavailable; using text-only header.") end
 local attached,chosen=false,false
-local observerReady,badgeReady=false,false
+local cardId,statusCardPending,statusCardAttempt
+local phoneProbePending=false
+local incident
+local observerReady,badgeReady,screenTracking=false,false,false
 local titleLayer,contentLayer,visible=nil,nil,nil
 local page,rows,cursor,body="home",{},1,""
 local lastEpoch,lastReal,lastSave,lastCardAttempt
@@ -59,7 +63,7 @@ local hudAllowed=false
 local stateCache=nil
 local function refreshCountdown()
     local s=service.s
-    countdown:update(config.showAlarmCountdown~=false and hudAllowed and s.phase=="effect" and s.nativeWindow and s.remaining or nil,s.source=="incident" and "DISPATCH IN" or "ALARM IN")
+    countdown:update(config.showAlarmCountdown~=false and hudAllowed and s.phase=="effect" and s.nativeWindow and s.remaining or nil,s.source=="incident" and "DISPATCH HOLD" or (incident and incident.policeActive and "POLICE ACTIVE | ALARM HOLD" or "ALARM HOLD ONLY"))
 end
 local function unlocked()
     return config.unlockMode=="Immediate" or vh.store.get("mission_unlocked",false)==true
@@ -139,21 +143,23 @@ end
 local home, inbox
 local bridge
 local function liveChange(event)
-    lastEpoch,lastReal=nil,event=="started" and vh.ticks() or nil
-    lastClockAllowed=event=="started" and clockAllowed(stateCache)==true
+    if event~="updated" then
+        lastEpoch,lastReal=nil,event=="started" and vh.ticks() or nil
+        lastClockAllowed=event=="started" and clockAllowed(stateCache)==true
+    end
     if event=="finished" and bridge then bridge:clear() end
     refreshCountdown()
     if chosen and page=="home" then home() end
     vh.log("P4sc4l: live window "..event)
 end
 bridge=NativeBridge.new(vh,service,config,liveChange)
-local incident=Incident.new(vh,service,config,liveChange)
+incident=Incident.new(vh,service,config,liveChange)
 -- The wanted event is post-change; sample immediately, not a second later.
 -- This can only affect further dispatch, not a star already assigned.
 vh.on("wanted_changed",function(_,v)
     if service.s.phase~="armed" and service.s.phase~="effect" then return end
     if type(v)=="table" then vh.log("P4sc4l dispatch: wanted event "..tostring(v.was).." -> "..tostring(v.level)) end
-    if bridge.incidentReady then stateCache=vh.game_state();incident:poll(stateCache) end
+    if bridge.incidentReady then stateCache=vh.game_state();incident:poll(stateCache,true) end
 end)
 local function offerDispatch()
     local q=service:offer()
@@ -210,7 +216,7 @@ home=function()
     end
 end
 local function attach()
-    if attached or not unlocked() then return end
+    if cardOnly or attached or not unlocked() then return end
     -- Do not initialize the phone UI in a loading screen or paused menu.
     local state=vh.game_state()
     if not clockAllowed(state) or not (state.free or state.phone) then return end
@@ -258,10 +264,17 @@ vh.every(150,function()
         hudAllowed=false;refreshCountdown()
         if incident.held then incident:poll(vh.game_state()) end
     end
-    if not attached then return end
+    if cardOnly or not attached then return end
+    if not screenTracking then
+        local began=vh.ticks()
+        vh.phone.is_open() -- lightweight render tracking; game_state.phone needs this first.
+        screenTracking=true
+        vh.log("P4sc4l perf: phone screen tracking "..(vh.ticks()-began).." ms")
+        return
+    end
     if not observerReady then
         local state=vh.game_state()
-        if not clockAllowed(state) or not (state.free or state.phone) then return end
+        if not clockAllowed(state) or not state.phone then return end
         local began=vh.ticks()
         vh.phone.state() -- one observer initialization, separated from registration and layer creation
         observerReady=true
@@ -303,8 +316,8 @@ vh.on_frame(function()
 end)
 -- No F9 binding: VODKA Continued uses it for the performance panel.
 vh.every(1000,function()
-    if not attached then attach();return end
-    if not badgeReady then badgeReady=true;updateBadge() end
+    if not attached and not cardOnly then attach();return end
+    if not badgeReady then badgeReady=true;updateBadge();bridge:probe() end
     local phase=service.s.phase
     -- Available/armed assignments have no running countdown. Avoid needless
     -- clock calls, save writes, and game-state inspection while waiting.
@@ -338,24 +351,88 @@ vh.every(1000,function()
     bridge:sync()
     -- A native card is only requested in free roam, not while the phone/pause UI is active.
     -- API success means queued, not guaranteed displayed. Keep inbox and badge as fallbacks.
+    -- Explicit native-card status/quote requests wait for free roam, without
+    -- polling the full phone heap or showing UI over loading screens.
+    if statusCardPending then
+        local now=vh.ticks()
+        local state=vh.game_state()
+        if clockAllowed(state) and state.free and not state.phone and (not statusCardAttempt or now-statusCardAttempt>=5000) then
+            statusCardAttempt=now
+            local id=vh.phone.text("P4sc4l",statusCardPending,{seconds=30})
+            if id then statusCardPending=nil end
+        end
+    end
+    if phoneProbePending then
+        local state=vh.game_state()
+        if state and state.phone and clockAllowed(state) then
+            phoneProbePending=false
+            -- Explicit diagnostic only. Reads can scan the game heap; avoid
+            -- any repeated background reads or native store writes.
+            for _,name in ipairs({"contacts","threads","reminders"}) do
+                local fn=vh.phone[name]
+                local began=vh.ticks()
+                if type(fn)=="function" then
+                    local ok,items=pcall(fn)
+                    vh.log("P4sc4l phone probe: "..name.." count="..(ok and type(items)=="table" and #items or "unavailable").." ms="..(vh.ticks()-began))
+                end
+            end
+        end
+    end
     if not service.s.cardPending then return end
     local now=vh.ticks()
     if lastCardAttempt and now-lastCardAttempt<5000 then return end
     local state=vh.game_state()
-    if state and state.free==true and not vh.phone.is_open() then
+    if state and state.free==true and not state.phone then
         lastCardAttempt=now
-        local id,why=vh.phone.text("P4sc4l",dialog.ready,{seconds=15})
+        local id,why=vh.phone.text("P4sc4l",dialog.ready,{seconds=30})
         if id then
-            service.s.cardPending=false; service:save()
+            service.s.cardPending=false; cardId=id; service:save()
             vh.log("P4sc4l: native text card queued, id="..tostring(id))
         else vh.log("P4sc4l: native card unavailable: "..tostring(why)) end
     end
 end)
+-- Opening a native card is a verified acknowledgement of our own message.
+-- No mutation of the game's Contacts, Reminders or WhatUp store.
+vh.on("phone_card",function(_,v)
+    if type(v)=="table" and cardId and v.id==cardId then
+        service.s.unread=false;service:save();updateBadge()
+        vh.log("P4sc4l: native text card opened by player")
+    end
+end)
+if type(vh.page)=="function" then
+    local menu=vh.page("P4sc4l")
+    local quotePending=false
+    menu:action("Probe native phone (open phone next)",function() phoneProbePending=true;if cardOnly then vh.phone.is_open() end;vh.notify("P4sc4l: open the phone to read capabilities once") end)
+    if cardOnly then
+    menu:action("Request dispatch quote",function()
+        if not unlocked() then return vh.notify("P4sc4l: contact locked") end
+        local q=service:offer();quotePending=q~=nil
+        statusCardPending=q and ("$"..q.fee.." BuckMe. Accept quote in ViceMenu to confirm.") or "Unavailable right now."
+        vh.notify("P4sc4l: phone text queued; close ViceMenu")
+    end)
+    menu:action("Accept quote",function()
+        if not quotePending then return vh.notify("P4sc4l: request a quote first") end
+        quotePending=false
+        if config.experimentalBuckMeDebit==true and not(bridge.ready and bridge.incidentReady) then service:decline();bridge:probe();return vh.notify("Native service not ready; no debit") end
+        local ok,reason=service:accept(config.experimentalBuckMeDebit==true and function(fee) return payment:charge(fee) end or nil)
+        if ok then lastEpoch,lastReal=nil,nil;vh.log("P4sc4l: native-card assignment accepted") end
+        statusCardPending=ok and dialog.accepted or reason or "Insufficient funds."
+        vh.notify("P4sc4l: phone text queued; close ViceMenu")
+    end)
+    menu:action("Decline quote",function() quotePending=false;service:decline() end)
+    menu:action("Read status",function()
+        local s=service.s
+        statusCardPending=s.phase..(s.inbox and (" | "..dialog.ready) or "")
+        vh.notify("P4sc4l: phone text queued; close ViceMenu")
+    end)
+    end
+end
 vh.on_unload(function()
+    if cardId and vh.hud and type(vh.hud.clear)=="function" then vh.hud.clear(cardId,"card") end
     incident:restore("mod unload");bridge:clear();countdown:clear();service:save(); hide()
     if contentLayer then vh.layer_free(contentLayer) end
     if titleLayer then vh.layer_free(titleLayer) end
     if attached then vh.phone_app_remove(APP) end
 end)
 refreshCountdown()
-vh.log("P4sc4l v0.8.3: site-aware alarm interception; experimental incident dispatch and robbery alarm bridge; real debit opt-in only.")
+vh.log("P4sc4l v0.8.4: site-aware alarm interception; experimental incident dispatch and robbery alarm bridge; real debit opt-in only.")

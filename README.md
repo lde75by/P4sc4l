@@ -1,6 +1,6 @@
 # P4sc4l
 
-## ViceHook v0.8.3 — site-aware alarm and dispatch
+## ViceHook v0.8.4 — site-aware alarm and dispatch
 
 [Install the release](vicehook/README.md). The native alarm gate now accepts NPC-triggered alarms only at the player's freshly sampled robbery site, verifies native alarm state, and monitors other robbery events without altering them. Valid player incidents can be detected before wanted stars, if the game exposes them early. A single Lua gameplay timer controls release; direct police sightings remain unaffected by the service. No global police or wanted-level changes. Real BuckMe is experimental, opt-in and off by default. Windows/story-mode in-game verification is still pending. See [native details](vicehook/native/README.md).
 
@@ -54,3 +54,7 @@ See [integration contract and limitations](docs/INTEGRATION.md).
 ## Status
 
 Implemented source and automated test cases are intended for the simulated prototype only. The separate ViceHook integration above implements phone UI, clock and citywide dispatch assignment previews with an experimental robbery-alarm hook. Native BuckMe debit, save slots, actual alarm callbacks and mission APIs remain **pending** validation. No playable GTA VI release or compatibility claim is made.
+
+## v0.8.4 test release
+
+See [ALARM_PHONE_RESEARCH_084.md](docs/ALARM_PHONE_RESEARCH_084.md) for the field-test findings, exact changes, sources and test procedure. New: strict raw native result decoding, alternate validated law-key lookups, complementary per-incident dispatch controls, pursuer detection, explicit alarm-only versus dispatch-hold HUD, v6 bridge, lazy phone observer and optional `phoneMode: "native-card"` (ViceMenu quote/accept, native text cards; no home app). Persistent native Contacts, WhatUp replies and Reminders are not implemented: the documented API can read but cannot insert them. No third-party mod dependency. No claim of verified police dispatch or actual native reminder insertion. Real BuckMe remains opt-in and off by default.

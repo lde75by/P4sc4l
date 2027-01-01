@@ -73,3 +73,7 @@ Suggested architecture, not approved: keep this in a separate optional gameplay 
 4. ATM concept remains separate and not approved for implementation.
 
 See [installation](vicehook/README.md), [native details](vicehook/native/README.md), [research](docs/VICEHOOK_RESEARCH.md).
+
+## v0.8.4 test release
+
+See [ALARM_PHONE_RESEARCH_084.md](docs/ALARM_PHONE_RESEARCH_084.md) for the field-test findings, exact changes, sources and test procedure. New: strict raw native result decoding, alternate validated law-key lookups, complementary per-incident dispatch controls, pursuer detection, explicit alarm-only versus dispatch-hold HUD, v6 bridge, lazy phone observer and optional `phoneMode: "native-card"` (ViceMenu quote/accept, native text cards; no home app). Persistent native Contacts, WhatUp replies and Reminders are not implemented: the documented API can read but cannot insert them. No third-party mod dependency. No claim of verified police dispatch or actual native reminder insertion. Real BuckMe remains opt-in and off by default.
