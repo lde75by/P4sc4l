@@ -1,5 +1,6 @@
 -- Offline game incident adapter. NativeDB 1.0.2.1: unnamed IDs can return raw cells.
 local M={}
+local Orders=require("dispatch_orders")
 local PLAYER=0x6471F11FF69D8A77
 local WANTED=0xF6740262543ACD06
 local INCIDENT=0xC6083B9EAAA46238
@@ -23,7 +24,7 @@ local function flag(x)
     return nil
 end
 M.int32=int32;M.flag=flag
-function M.new(vh,service,config,onChange)
+function M.new(vh,service,config,onChange,spawnGuard)
     local self={clean=false,held=nil,failed=false,mission=false,last=nil,blocked=nil,logTimes={},lastProbe=0,policeActive=false}
     local function log(s)
         local now=vh.ticks();local last=self.logTimes[s]
@@ -74,12 +75,22 @@ function M.new(vh,service,config,onChange)
             if not ok then return false end
             log("dispatch restore requested for incident "..id.." ("..reason..")")
         else log("incident ended/changed; no stale write ("..reason..")") end
-        self.held=nil;self.heldKey=nil;self.copsHeld=nil;self.policeActive=false;return true
+        self.held=nil;self.heldKey=nil;self.copsHeld=nil;self.pendingUntil=nil;self.policeActive=false;return true
     end
     local function finish(reason)
-        if service.s.phase=="effect" and (service.s.source=="incident" or self.held) then
+        if service.s.phase=="effect" and (service.s.source=="incident" or service.s.source=="local-block" or self.held) then
             service:advance(0,service.s.remaining);log("dispatch window ended: "..reason);onChange("finished")
         end
+    end
+    local function consume(reason)
+        if service.s.phase=="armed" then
+            service:request_dispatch_delay("remote-report")
+        end
+        if service.s.phase=="effect" then
+            service:advance(0,service.s.remaining)
+            log("protection ended: "..reason);onChange("finished")
+        end
+        if spawnGuard then spawnGuard:clear(reason) end
     end
     local function unavailable(state)
         if not state then return "missing state" end
@@ -120,8 +131,21 @@ function M.new(vh,service,config,onChange)
             self.pursuerTick=tick;local pok,praw=call(PURSUERS,ped);local n=pok and int32(praw)
             if n and n>=0 and n<=255 then
                 if n~=self.lastPursuers then log("law pursuers="..n);self.lastPursuers=n end
-                if n>0 then self.policeActive=true;if self.held then finish("law pursuers already active");self:restore("law pursuers already active") end;if id>=0 then self.blocked=id end;return end
+                if n>0 then self.policeActive=true;consume("law pursuers already active");self:restore("law pursuers already active");if id>=0 then self.blocked=id end;return end
             else log("law pursuer count unavailable: "..tostring(praw)) end
+        end
+        -- Orders can exist while pursuer count is still zero. Check the actual
+        -- dispatched-ped itemset, independently of stars or setter success.
+        if config.nativeDispatchOrders==true and id>=0 and (not self.orderTick or urgent or tick-self.orderTick>=1000) then
+            self.orderTick=tick
+            local count=Orders.count(vh,ped)
+            if count~=self.lastOrders or not self.ordersSeen then
+                self.ordersSeen=true;self.lastOrders=count;log("game dispatch orders="..tostring(count))
+            end
+            if count and count>0 then
+                self.policeActive=true;self.blocked=id
+                consume("game already assigned police");self:restore("game already assigned police");return
+            end
         end
         if id<0 or (not self.clean and not self.held) or self.blocked==id then return end
         local ok,rawSeen=call(SEEN,id,false);local seen=ok and flag(rawSeen)
@@ -129,19 +153,36 @@ function M.new(vh,service,config,onChange)
             log("sighting state unreadable: "..tostring(rawSeen));if self.held then finish("sighting state unavailable");self:restore("sighting state unavailable") end;return
         end
         if seen then
-            finish("direct police sighting");self:restore("direct police sighting");self.blocked=id;self.clean=false;self.policeActive=true
+            if self.held or service.s.phase=="effect" then consume("direct police sighting") end;self:restore("direct police sighting");self.blocked=id;self.clean=false;self.policeActive=true
             log("direct sighting; dispatch untouched for incident "..id);return
         end
-        if self.held then return end
+        if self.held then
+            if self.pendingUntil and tick>=self.pendingUntil and service.s.phase=="armed" then
+                self.pendingUntil=nil;consume("no native interception acknowledged");self:restore("unconfirmed interception")
+            end
+            return
+        end
         -- The wanted event can run during an interaction, so do not insist on
         -- the free-roam flag. Explicit blocked states and mission checks above still apply.
         if not call(DISPATCH,id,false) then self.failed=true;return end
         self.held=id;self.heldKey=key
         if config.nativeCopDispatch==true then self.copsHeld=call(DISPATCH_COPS,id,false) end
         log("experimental dispatch delay requested for incident "..id.."; cops gate="..tostring(self.copsHeld==true).."; stars remain")
-        local _,started=service:request_dispatch_delay("remote-report")
-        service.s.nativeWindow=true;service.s.source="incident";service:save()
-        if started then onChange("started") else onChange("updated") end
+        if service.s.phase=="armed" and spawnGuard and spawnGuard:matches() then
+            -- A registered spawn restriction is not proof of delayed dispatch.
+            -- Run its bounded lifetime internally, with no countdown until a
+            -- real robbery report is held by the native detour.
+            service:request_dispatch_delay("remote-report")
+            service.s.nativeWindow=false;service.s.source="local-block";service:save()
+            onChange("started")
+        elseif service.s.phase=="effect" then
+            -- Never overwrite confirmed native robbery interception evidence.
+            onChange("updated")
+        elseif service.s.phase=="armed" then
+            -- No actual protection was confirmed; do not sell a false timer.
+            self.pendingUntil=tick+8000
+            log("waiting for real alarm interception; no countdown")
+        end
     end
     vh.on("mission_started",function() self.mission=true;self:reset("mission started") end)
     vh.on("mission_ended",function() self.mission=false;self.clean=false end)

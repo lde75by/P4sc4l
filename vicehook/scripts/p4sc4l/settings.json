@@ -13,10 +13,13 @@
   "maxPreparationRealSeconds": 120,
   "nativeDispatchIncident": true,
   "experimentalBuckMeDebit": false,
-  "phoneMode": "app",
+  "phoneMode": "native-card",
   "nativePursuerCheck": true,
   "nativeCopDispatch": true,
   "bankAlarmSites": [
-    "175C7655"
-  ]
+    "175C7655",
+    "147CF385"
+  ],
+  "nativeLocalSpawnGuard": true,
+  "nativeDispatchOrders": true
 }

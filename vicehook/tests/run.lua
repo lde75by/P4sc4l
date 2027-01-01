@@ -114,7 +114,7 @@ local function phoneTest(custom,hasLogo,scenario)
         unload();c.phoneMode=nil;c.nativeHomeIcon=nil;return
     end
     timer(); assert(registered);poll()
-    local notice=events["p4sc4l:dispatch:v7:alarm-notice"]
+    local notice=events["p4sc4l:dispatch:v8:alarm-notice"]
     notice(nil,{site="175C7655",intercepted=false});eq(notices[#notices],"Bank alarm raised")
     notice(nil,{site="175C7655",intercepted=true});eq(notices[#notices],"Bank alarm raised, but intercepted")
     notice(nil,{site="FFFFFFFF",intercepted=false});eq(notices[#notices],"Robbery alarm raised")
@@ -166,40 +166,40 @@ local function phoneTest(custom,hasLogo,scenario)
     assert(not stored.cardPending)
     if scenario=="native" then
         local token
-        for _,e in ipairs(emitted) do if e[1]=="p4sc4l:dispatch:v7:control" then token=e[2]:match("^([^|]+)|A|") or token end end
+        for _,e in ipairs(emitted) do if e[1]=="p4sc4l:dispatch:v8:control" then token=e[2]:match("^([^|]+)|A|") or token end end
         assert(token)
-        events["p4sc4l:dispatch:v7:ready"](nil,true)
-        events["p4sc4l:dispatch:v7:started"](nil,{token="stale",kind="robbery-report"});eq(stored.phase,"armed")
-        events["p4sc4l:dispatch:v7:started"](nil,{token=token,kind="unverified"});eq(stored.phase,"armed")
-        events["p4sc4l:dispatch:v7:started"](nil,{token=token,kind="robbery-report"})
+        events["p4sc4l:dispatch:v8:ready"](nil,true)
+        events["p4sc4l:dispatch:v8:started"](nil,{token="stale",kind="robbery-report"});eq(stored.phase,"armed")
+        events["p4sc4l:dispatch:v8:started"](nil,{token=token,kind="unverified"});eq(stored.phase,"armed")
+        events["p4sc4l:dispatch:v8:started"](nil,{token=token,kind="robbery-report"})
         eq(stored.phase,"effect");eq(stored.nativeWindow,true)
-        poll();assert(table.concat(drawn," "):find("ALARM HOLD ONLY",1,true))
+        poll();assert(table.concat(drawn," "):find("ALARM REPORT HELD",1,true))
         local before=stored.remaining;frame();assert(calls.hud>0)
         real=real+1000;timer();eq(stored.remaining,before-1)
-        events["p4sc4l:dispatch:v7:started"](nil,{token=token,kind="robbery-report"});eq(stored.remaining,before-1)
+        events["p4sc4l:dispatch:v8:started"](nil,{token=token,kind="robbery-report"});eq(stored.remaining,before-1)
         for i=1,301 do real=real+1000;poll();timer() end
         eq(stored.phase,"cooldown")
         local found=false;for _,e in ipairs(emitted) do if e[2]==token.."|D" then found=true end end;assert(found)
     elseif scenario=="incident" or scenario=="directSight" or scenario=="preStars" or scenario=="invalid" then
-        events["p4sc4l:dispatch:v7:incident-ready"](nil,true);poll()
+        events["p4sc4l:dispatch:v8:incident-ready"](nil,true);poll()
         -- A directly witnessed incident must be left alone.
         wanted=3;seen=true;poll();eq(stored.phase,"armed");eq(#writes,0)
         wanted=0;poll();seen=false
         if scenario=="preStars" then preStars=true;witness=true else wanted=3 end
-        poll();eq(stored.phase,"effect");eq(writes[1],false)
+        poll();eq(stored.phase,"armed");eq(writes[1],false)
         if scenario=="preStars" then wanted=3;preStars=false end
+        poll();frame();eq(calls.hud,0)
+        local token
+        for _,e in ipairs(emitted) do if e[1]=="p4sc4l:dispatch:v8:control" then token=e[2]:match("^([^|]+)|A|") or token end end
+        assert(token)
+        events["p4sc4l:dispatch:v8:started"](nil,{token=token,kind="robbery-report"})
+        eq(stored.phase,"effect");eq(stored.source,"robbery")
         poll();frame();assert(calls.hud>0)
         local before=stored.remaining;mapOpen=true;poll();frame();local hidden=calls.hud;frame();eq(calls.hud,hidden)
         real=real+1000;timer();eq(stored.remaining,before)
-        eq(#writes,1) -- no restoration in the map
+        eq(#writes,1)
         mapOpen=false;inventoryOpen=true;poll();real=real+1000;timer();eq(#writes,1);eq(stored.remaining,before)
         inventoryOpen=false;poll()
-        local token
-        for _,e in ipairs(emitted) do if e[1]=="p4sc4l:dispatch:v7:control" then token=e[2]:match("^([^|]+)|A|") or token end end
-        assert(token)
-        local beforeAlarm=stored.remaining
-        events["p4sc4l:dispatch:v7:started"](nil,{token=token,kind="robbery-report"})
-        eq(stored.remaining,beforeAlarm);eq(stored.source,"incident")
         if scenario=="directSight" then
             seen=true;poll();eq(stored.phase,"cooldown");eq(writes[#writes],true)
         elseif scenario=="invalid" then
@@ -239,7 +239,7 @@ tests["Raw incident cells, alternate law key, dual gates and active police detec
             else error("unexpected native") end
         end},svc,{nativeDispatchIncident=true,nativeCopDispatch=true,nativePursuerCheck=true},function()end)
     mod:poll({free=true});stars=3;now=100;mod:poll({free=false},true)
-    eq(mod.held,42);eq(mod.heldKey,298468673);eq(svc.s.phase,"effect");eq(#writes,2);eq(writes[1][2],false);eq(writes[2][2],false)
+    eq(mod.held,42);eq(mod.heldKey,298468673);eq(svc.s.phase,"armed");eq(#writes,2);eq(writes[1][2],false);eq(writes[2][2],false)
     pursuers=1;now=700;mod:poll({free=true});eq(svc.s.phase,"cooldown");eq(#writes,4);eq(writes[3][2],true);eq(writes[4][2],true)
 end
 tests["Native-card mode commissions jobs and acknowledges native card without home observer"]=function() phoneTest(false,true,"cardOnly") end
@@ -278,6 +278,41 @@ tests["Countdown mm:ss format and cached layer lifecycle"]=function()
     h:draw();eq(draws,0);h:update(120,false);h:draw();eq(draws,1)
     h:update(119.99,false);eq(begins,1);h:update(119,false);eq(begins,2)
     h:update(0,false);h:draw();eq(frees,1);eq(draws,1);h:clear();eq(frees,1)
+end
+tests["Early scoped spawn guard owns and removes only its handle"]=function()
+    local guard=require("spawn_guard")
+    local f=new(math.min);buy(f);f:advance(0,120)
+    local site,wanted,added,removed,tick=0x147CF385,0,0,0,0
+    local game={ticks=function()return tick end,log=function()end,native=function(id,...)
+        local args={...}
+        if id==0x6471F11FF69D8A77 then return "ped"
+        elseif id==0x916768C5DC5526AD then return site
+        elseif id==0xF6740262543ACD06 then return wanted
+        elseif id==0x6C660BB25792A0F9 then return {x=1,y=2,z=3}
+        elseif id==0x55DF89ED587EA8DF then eq(args[2],250.0);added=added+1;return 0
+        elseif id==0x797223A4B608AE09 then eq(args[1],0);removed=removed+1
+        else error("unexpected native") end
+    end}
+    local g=guard.new(game,f,{nativeLocalSpawnGuard=true})
+    g:poll({free=true},true,false);eq(added,1);assert(g:matches("147CF385"))
+    tick=400;g:poll({free=true},true,false);eq(added,1)
+    site=0;tick=800;g:poll({free=true},true,false);eq(removed,1)
+    site=0x147CF385;wanted=3;tick=1200;g:poll({free=true},true,false);eq(added,1)
+    wanted=0;tick=1600;g:poll({free=true},true,false);eq(added,2)
+    g:poll({free=true},true,true);eq(removed,2);g:clear("again");eq(removed,2)
+end
+tests["Dispatch order query frees its temporary itemset on error"]=function()
+    local Orders=require("dispatch_orders")
+    local destroys,fail=0,false
+    local game={native=function(id,...)
+        if id==0xCCDFF9A55E50E9F7 then return 42
+        elseif id==0x81699B9B6375D40C then if fail then error("failed") end
+        elseif id==0x539FE756AA0D1C8A then return 2
+        elseif id==0xEFAB646D8ED43960 then destroys=destroys+1
+        else error("unexpected") end
+    end}
+    eq(Orders.count(game,"ped"),2);eq(destroys,1)
+    fail=true;eq(Orders.count(game,"ped"),nil);eq(destroys,2)
 end
 local count=0
 for name,fn in pairs(tests) do fn(); count=count+1; print("PASS "..name) end

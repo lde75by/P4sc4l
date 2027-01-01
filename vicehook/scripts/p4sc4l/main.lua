@@ -6,6 +6,7 @@ local Incident=require("dispatch_incident")
 local Payment=require("payment")
 local AlarmNotice=require("alarm_notice")
 local PhoneReply=require("phone_reply")
+local SpawnGuard=require("spawn_guard")
 local function json(name)
     local data,why=vh.json.decode(assert(vh.read_file(name),"Missing "..name))
     return assert(data,why)
@@ -16,7 +17,8 @@ local payment=Payment.new(vh)
 Core.validate(config)
 local dialog=json("dialogue."..config.dialogueLanguage..".json")
 local alarmNotice=AlarmNotice.new(vh,config)
-vh.on("p4sc4l:dispatch:v7:alarm-notice",function(_,v) alarmNotice(v) end)
+local onAlarmState
+vh.on("p4sc4l:dispatch:v8:alarm-notice",function(_,v) alarmNotice(v);if onAlarmState then onAlarmState(v) end end)
 local STORAGE="p4sc4l_preview_v1"
 local service=Core.new(config,vh.store.get(STORAGE,nil),function(s) vh.store.set(STORAGE,s) end)
 -- One-time migration: an armed assignment from v0.2 gets its native card retried.
@@ -51,6 +53,7 @@ local attached,chosen=false,false
 local cardId,statusCardPending,statusCardAttempt
 local phoneProbePending=false
 local incident
+local spawnGuard
 local observerReady,badgeReady,screenTracking=false,false,false
 local titleLayer,contentLayer,visible=nil,nil,nil
 local page,rows,cursor,body="home",{},1,""
@@ -67,7 +70,7 @@ local hudAllowed=false
 local stateCache=nil
 local function refreshCountdown()
     local s=service.s
-    countdown:update(config.showAlarmCountdown~=false and hudAllowed and s.phase=="effect" and s.nativeWindow and s.remaining or nil,s.source=="incident" and "DISPATCH HOLD" or (incident and incident.policeActive and "POLICE ACTIVE | ALARM HOLD" or "ALARM HOLD ONLY"))
+    countdown:update(config.showAlarmCountdown~=false and hudAllowed and s.phase=="effect" and s.nativeWindow and s.remaining or nil,"ALARM REPORT HELD")
 end
 local function unlocked()
     return config.unlockMode=="Immediate" or vh.store.get("mission_unlocked",false)==true
@@ -151,13 +154,32 @@ local function liveChange(event)
         lastEpoch,lastReal=nil,event=="started" and vh.ticks() or nil
         lastClockAllowed=event=="started" and clockAllowed(stateCache)==true
     end
-    if event=="finished" and bridge then bridge:clear() end
+    if event=="finished" and bridge then bridge:clear();if spawnGuard then spawnGuard:clear("window finished") end end
     refreshCountdown()
     if chosen and page=="home" then home() end
     vh.log("P4sc4l: live window "..event)
 end
 bridge=NativeBridge.new(vh,service,config,liveChange)
-incident=Incident.new(vh,service,config,liveChange)
+spawnGuard=SpawnGuard.new(vh,service,config)
+incident=Incident.new(vh,service,config,liveChange,spawnGuard)
+-- A real false->true alarm flag is an independent trigger. If the alarm
+-- bypassed our native report detour, do not display a successful hold timer.
+onAlarmState=function(v)
+    if type(v)~="table" or v.stateOnly~=true or v.intercepted~=false or type(v.site)~="string" then return end
+    local s=service.s
+    if s.phase~="armed" and s.phase~="effect" then return end
+    if spawnGuard:matches(v.site) then
+        local _,started=service:request_dispatch_delay("remote-report")
+        s.nativeWindow=false;s.source="local-block";s.alarmBypassed=true;service:save()
+        vh.log("P4sc4l: actual alarm active via alternate path; local spawn restriction only, no verified countdown")
+        liveChange(started and "started" or "updated")
+    elseif s.phase=="effect" then
+        service:advance(0,s.remaining)
+        vh.log("P4sc4l: alarm became active despite native hold; ending countdown")
+        liveChange("finished")
+    end
+end
+
 -- The wanted event is post-change; sample immediately, not a second later.
 -- This can only affect further dispatch, not a star already assigned.
 vh.on("wanted_changed",function(_,v)
@@ -221,7 +243,7 @@ home=function()
         local info=bridge.incidentReady and "Experimental incident dispatch ready." or native and "Alarm bridge armed." or "Native bridge awaiting acknowledgement."
         ui("home","Dispatch ready. "..info,{row("Inbox",inbox),row("Close",close)})
     elseif s.phase=="effect" then
-        ui("home","Dispatch window: "..Countdown.format(s.remaining).." left.",{row("Inbox",inbox),row("Close",close)})
+        ui("home",s.nativeWindow and ("Alarm report hold: "..Countdown.format(s.remaining).." left.") or "Local spawn restriction active; police delay unverified.",{row("Inbox",inbox),row("Close",close)})
     else
         local message=s.phase=="cooldown" and dialog.cooldown or dialog.busy
         if s.phase=="preparing" then message="Dispatch. "..message.." "..Countdown.format(s.remaining).." left." end
@@ -273,9 +295,11 @@ vh.every(150,function()
         hudAllowed=stateCache and stateCache.free==true and clockAllowed(stateCache) and not chosen
         refreshCountdown()
         if phase~="preparing" and (bridge.incidentReady or incident.held) then incident:poll(stateCache) end
+        spawnGuard:poll(stateCache,bridge.spawnReady,incident.mission)
     else
         hudAllowed=false;refreshCountdown()
         if incident.held then incident:poll(vh.game_state()) end
+        if spawnGuard.handle~=nil then spawnGuard:clear("inactive") end
     end
     if cardOnly or not attached then return end
     if not screenTracking then
@@ -349,7 +373,7 @@ vh.every(1000,function()
             local event=service:advance(dm,ds)
             if event then
                 if event=="ready" then updateBadge(); vh.log("P4sc4l: ready message queued.") end
-                if event=="effect_finished" then incident:poll(state);bridge:clear() end
+                if event=="effect_finished" then incident:poll(state);bridge:clear();spawnGuard:clear("expiry") end
                 if chosen and page=="home" then home() end
             elseif chosen and page=="home" and (phase=="preparing" or phase=="effect") then
                 -- Refresh the countdown at one Hz without moving the player's cursor.
@@ -362,7 +386,7 @@ vh.every(1000,function()
         else lastEpoch,lastReal=nil,nil end
     else lastEpoch,lastReal=nil,nil;lastClockAllowed=false end
     refreshCountdown()
-    bridge:sync()
+    if incident.mission then bridge:clear() else bridge:sync() end
     -- A native card is only requested in free roam, not while the phone/pause UI is active.
     -- API success means queued, not guaranteed displayed. Keep inbox and badge as fallbacks.
     -- Explicit native-card status/quote requests wait for free roam, without
@@ -454,10 +478,10 @@ end
 vh.on_unload(function()
     if cardId and vh.hud and type(vh.hud.clear)=="function" then vh.hud.clear(cardId,"card") end
     reply:clear(true)
-    incident:restore("mod unload");bridge:clear();countdown:clear();service:save(); hide()
+    spawnGuard:clear("mod unload");incident:restore("mod unload");bridge:clear();countdown:clear();service:save(); hide()
     if contentLayer then vh.layer_free(contentLayer) end
     if titleLayer then vh.layer_free(titleLayer) end
     if attached then vh.phone_app_remove(APP) end
 end)
 refreshCountdown()
-vh.log("P4sc4l v0.8.5: native report notices and phone-card replies; real debit opt-in only.")
+vh.log("P4sc4l v0.8.6: early local spawn restriction, dispatch-order evidence and native alarm diagnostics.")

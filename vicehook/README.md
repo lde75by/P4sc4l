@@ -1,4 +1,4 @@
-# P4sc4l v0.8.5 — Experimental central police dispatch
+# P4sc4l v0.8.6 — Experimental central police dispatch
 
 Offline GTA VI story mode, ViceHook 0.38.1 / VODKA Continued, build 1.0.2.1. Tested v0.8.0 loaded the ASI and installed its detour but did not activate a live window; screenshots showed the simulation. v0.8.1 successfully delayed police in a user test, but restored dispatch early during inventory use and did not stop the audible bank alarm. v0.8.2 addressed both code paths. v0.8.3 held two NPC-origin alarm calls and the audible siren was absent, but police arrived early. v0.8.4 adds raw result decoding, alternate incident lookup, dual dispatch controls and native-card mode; in-game verification is pending.
 
@@ -6,11 +6,15 @@ Offline GTA VI story mode, ViceHook 0.38.1 / VODKA Continued, build 1.0.2.1. Tes
 
 See [research and test guide](../docs/PHONE_ALARM_085.md). v7 matching Lua/ASI required. Notifications distinguish actual intercepted versus passed-through player-related robbery report calls; known bank sites use the requested Bank wording. In the app, Text P4sc4l shows the 10k quote with both reply choices. Optional native-card mode opens the same reply choices from an incoming phone text without an app tile; request through ViceMenu. Persistent native Contacts and messaging are not supported by the verified runtime. Real payment remains opt-in, game behavior unverified.
 
+## v0.8.6 — early dispatch restriction and evidence
+
+[Research, implementation and test guide](../docs/ALARM_DISPATCH_086.md). v8 protocol, replace Lua and ASI together. Experimental pre-incident local spawn restriction using an owned game handle; native dispatch-order evidence; read-only early report/dispatch/element probes; alternate alarm flag notification. A confirmed held robbery report is required for a visible countdown; a setter request or local spawn restriction alone is not proof of police delay. Default native-card mode avoids custom app initialization. Set phoneMode to app to retain the old tile. Native contact registration and universal engine interception remain unresolved. Offline disposable save only.
+
 ## Install / test on Windows
 
 1. Close the game completely. Back up your game saves and existing mod directory. Use a disposable save in free roam, not a mission. Do not reload during an active window.
-2. Extract the matching release ZIP. Copy `scripts/p4sc4l` into the launcher's `mods/scripts/p4sc4l` folder, replacing the source, config and manifest. Replace `P4sc4lAlarm.asi` beside `ViceHook.dll`. Do not mix older Lua or ASI files with v0.8.5. Preserve the store if desired; to reset testing, rename `store.json` with the game closed.
-3. Launch the game. Check `ViceHook.log` for plugin loaded, v7 subscriptions ready and incident dispatch natives present. In the P4sc4l phone app accept the assignment (open the phone twice if the first opening initializes tracking). To bypass the standalone app, set `phoneMode` to `native-card` before launch and use ViceMenu to request a quote, close the menu and open the phone while the text card is visible; A/Enter accepts or B/Back declines. Wait 60–120 unpaused real gameplay seconds; the phone shows MM:SS. Ready message is requested as a native card outside the phone.
+2. Extract the matching release ZIP. Copy `scripts/p4sc4l` into the launcher's `mods/scripts/p4sc4l` folder, replacing the source, config and manifest. Replace `P4sc4lAlarm.asi` beside `ViceHook.dll`. Do not mix older Lua or ASI files with v0.8.6. Preserve the store if desired; to reset testing, rename `store.json` with the game closed.
+3. Launch the game. Check `ViceHook.log` for plugin loaded, v8 subscriptions ready and incident dispatch natives present. Default native-card mode: use ViceMenu to request a quote, close the menu and open the phone while the text card is visible; A/Enter accepts or B/Back declines. Set phoneMode to app if you prefer the original tile. Wait 60–120 unpaused real gameplay seconds; the phone shows MM:SS. Ready message is requested as a native card outside the phone.
 4. Allow the mod to arm during free roam with no pre-existing wanted incident. The log should show Lua token arming and native acknowledgement. No test button remains. In an ordinary in-game test incident, observe the HUD, whether new police units arrive and the behavior after expiry. `DISPATCH HOLD` means the per-incident setters were requested; `ALARM HOLD ONLY` means the robbery-hook event arrived without a verified incident hold. `POLICE ACTIVE | ALARM HOLD` indicates the game reported pursuers or a direct sighting. Neither label verifies the actual game outcome.
 5. The incident route may show wanted stars immediately because it acts on an already-created incident, and it cannot recall units already dispatched. Officers who see the player should cause restoration/pass-through. The mod does not clear stars or make police ignore the player. A first dispatch order may precede the event/poll; this is not yet a universal emergency-call hook.
 6. The HUD is rendered only when the sampled game state reports free play. Timers use real elapsed time, excluding observed menu/loading/cutscene/pause intervals. The game may freeze Lua callbacks when paused; actual overlay visibility needs retesting. Cooldown remains five in-game hours.
@@ -18,7 +22,7 @@ See [research and test guide](../docs/PHONE_ALARM_085.md). v7 matching Lua/ASI r
 
 ## Gameplay and diagnostics
 
-- Before testing, check `P4sc4lAlarm: build-verified known alarm handler` (or detour installed via fallback), `read-only observer site-state` and `ped-reaction`, and v7 readiness. Use only this matching ASI; do not install Bank Heist Mod or a tracer on the same handler.
+- Before testing, check `P4sc4lAlarm: build-verified known alarm handler` (or detour installed via fallback), `read-only observer site-state` and `ped-reaction`, and v8 readiness. Use only this matching ASI; do not install Bank Heist Mod or a tracer on the same handler.
 - A matching NPC-initiated alarm can now be deferred when the player is at the same native robbery site. Look for `site-matched=`, `site ... alarm active=true/false/unknown`, `observer state calls=`, `civilian witnesses active=` and `wanted=... incident=...`. The alarm state getter does not prove that the local siren sound matches the state's boolean.
 - Native dispatch controls are applied only to a validated new player incident, potentially before wanted stars appear. The existing timer runs on Lua's gameplay clock; the native bridge keeps heartbeat/ack fail-open safeguards instead of a competing countdown. A first dispatch order may still precede detection.
 
@@ -67,7 +71,7 @@ ViceHook 0.38.0 added a restricted checking-account debit through a negative `mo
 
 ## Tests and limitations
 
-15 Lua mock groups and the portable C++ gate test pass locally. Coverage includes timing, migration, no test button, incident state, direct sighting, HUD hiding, bridge events and performance. These are not game-engine tests. The user observed delayed response on v0.8.1; precise timing, audible alarm suppression and the v0.8.2 changes remain unverified. Phone registration, observer, badge and on-demand title creation have been split and timed; the 5 ms warning may persist, as native work cannot be guaranteed to fit the budget.
+19 Lua mock groups and the portable C++ gate test pass locally. Coverage includes timing, migration, no test button, incident state, direct sighting, HUD hiding, bridge events and performance. These are not game-engine tests. The user observed delayed response on v0.8.1; precise timing, audible alarm suppression and the v0.8.2 changes remain unverified. Phone registration, observer, badge and on-demand title creation have been split and timed; the 5 ms warning may persist, as native work cannot be guaranteed to fit the budget.
 
 See [research](../docs/VICEHOOK_RESEARCH.md) and [project status](../PROJECT.md).
 

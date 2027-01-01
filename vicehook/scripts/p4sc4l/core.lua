@@ -19,7 +19,7 @@ function M.validate(c)
     assert(c.unlockMode=="Immediate" or c.unlockMode=="Mission","Invalid unlock mode")
     assert(c.experimentalBuckMeDebit==nil or type(c.experimentalBuckMeDebit)=="boolean","Invalid payment setting")
     assert(c.phoneMode==nil or c.phoneMode=="app" or c.phoneMode=="native-card","Invalid phone mode")
-    for _,k in ipairs({"nativePursuerCheck","nativeCopDispatch"}) do assert(c[k]==nil or type(c[k])=="boolean","Invalid "..k) end
+    for _,k in ipairs({"nativePursuerCheck","nativeCopDispatch","nativeLocalSpawnGuard","nativeDispatchOrders"}) do assert(c[k]==nil or type(c[k])=="boolean","Invalid "..k) end
     assert(c.bankAlarmSites==nil or type(c.bankAlarmSites)=="table","Invalid bankAlarmSites")
     for _,site in ipairs(c.bankAlarmSites or {}) do assert(type(site)=="string" and site:match("^%x%x%x%x%x%x%x%x$"),"Invalid bank site") end
     assert(type(c.dialogueLanguage)=="string" and c.dialogueLanguage:match("^[%w%-]+$"),"Invalid language")

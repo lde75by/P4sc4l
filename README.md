@@ -1,8 +1,12 @@
 # P4sc4l
 
-## ViceHook v0.8.5 — site-aware alarm and dispatch
+## ViceHook v0.8.6 — site-aware alarm and dispatch
 
 [Install the release](vicehook/README.md). The native alarm gate now accepts NPC-triggered alarms only at the player's freshly sampled robbery site, verifies native alarm state, and monitors other robbery events without altering them. Valid player incidents can be detected before wanted stars, if the game exposes them early. A single Lua gameplay timer controls release; direct police sightings remain unaffected by the service. No global police or wanted-level changes. Real BuckMe is experimental, opt-in and off by default. Windows/story-mode in-game verification is still pending. See [native details](vicehook/native/README.md).
+
+## v0.8.6 — early dispatch restriction and evidence
+
+[Research, implementation and test guide](docs/ALARM_DISPATCH_086.md). v8 protocol, replace Lua and ASI together. Experimental pre-incident local spawn restriction using an owned game handle; native dispatch-order evidence; read-only early report/dispatch/element probes; alternate alarm flag notification. A confirmed held robbery report is required for a visible countdown; a setter request or local spawn restriction alone is not proof of police delay. Default native-card mode avoids custom app initialization. Set phoneMode to app to retain the old tile. Native contact registration and universal engine interception remain unresolved. Offline disposable save only.
 
 ## v0.8.5 — alarm notices and phone replies
 
