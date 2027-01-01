@@ -1,0 +1,36 @@
+name: Publish v0.8.1 snapshot
+on:
+  push:
+    branches: ['release/0.8.1']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 14e8b4c067973c489693b0e67053ca1f1c21c2e2
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet run --project tests/P4sc4l.Tests/P4sc4l.Tests.csproj -c Release
+      - run: cmake -S vicehook/native -B vicehook/native/build -A x64
+      - run: cmake --build vicehook/native/build --config Release
+      - run: ctest --test-dir vicehook/native/build -C Release --output-on-failure
+      - shell: pwsh
+        run: |
+          New-Item -ItemType Directory package
+          Copy-Item -Recurse vicehook/scripts package/scripts
+          Copy-Item vicehook/native/build/Release/P4sc4lAlarm.asi package/
+          Copy-Item vicehook/README.md package/INSTALL.md
+          New-Item -ItemType Directory package/native
+          Copy-Item vicehook/native/README.md package/native/
+          Copy-Item vicehook/native/LICENSE-ViceHook.txt package/
+          Copy-Item PROJECT.md package/
+          Copy-Item -Recurse vicehook/home-icon package/
+          Copy-Item vicehook/Install-HomeIcon.cmd,vicehook/Install-HomeIcon.ps1 package/
+          Compress-Archive -Path package/* -DestinationPath P4sc4l-v0.8.1-Windows-x64.zip
+          gh release create v0.8.1 P4sc4l-v0.8.1-Windows-x64.zip --target 14e8b4c067973c489693b0e67053ca1f1c21c2e2 --title "v0.8.1 - Experimental incident dispatch" --notes "New incident-level dispatch adapter, v3 bridge acknowledgement, real-time preparation, state-gated HUD, startup timing logs, and no simulated test button. The new native setter attempts to delay further dispatch after a wanted incident exists; stars may appear and existing units are unaffected. In-game dispatch and restore behavior unverified. Simulated fee only. Replace Lua and ASI together and test in a disposable free-roam save."
+        env:
+          GH_TOKEN: ${{ github.token }}
