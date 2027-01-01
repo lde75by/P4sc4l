@@ -1,0 +1,37 @@
+name: Publish v0.8.3 snapshot
+on:
+  push:
+    branches: ['release/0.8.3']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 80fdc630b6073cfc66f4f7aec16762cfc7396ca9
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet run --project tests/P4sc4l.Tests/P4sc4l.Tests.csproj -c Release
+      - run: cmake -S vicehook/native -B vicehook/native/build -A x64
+      - run: cmake --build vicehook/native/build --config Release
+      - run: ctest --test-dir vicehook/native/build -C Release --output-on-failure
+      - shell: pwsh
+        run: |
+          New-Item -ItemType Directory package
+          Copy-Item -Recurse vicehook/scripts package/scripts
+          Copy-Item vicehook/native/build/Release/P4sc4lAlarm.asi package/
+          Copy-Item vicehook/README.md package/INSTALL.md
+          New-Item -ItemType Directory package/native
+          Copy-Item vicehook/native/README.md package/native/
+          Copy-Item vicehook/native/LICENSE-ViceHook.txt package/
+          Copy-Item PROJECT.md package/
+          Copy-Item docs/ALARM_RESEARCH_083.md package/
+          Copy-Item -Recurse vicehook/home-icon package/
+          Copy-Item vicehook/Install-HomeIcon.cmd,vicehook/Install-HomeIcon.ps1 package/
+          Compress-Archive -Path package/* -DestinationPath P4sc4l-v0.8.3-Windows-x64.zip
+          gh release create v0.8.3 P4sc4l-v0.8.3-Windows-x64.zip --target 80fdc630b6073cfc66f4f7aec16762cfc7396ca9 --title "v0.8.3 - Site-aware alarm and dispatch" --notes "Site-aware alarm interception, read-only alarm-state and alternate-route observers, validated incident detection, shared countdown, startup and idle performance, opt-in experimental checking debit (off by default). 15 Lua mock groups and portable gate tests passed locally. In-game verification pending; replace both Lua and ASI; offline story mode only."
+        env:
+          GH_TOKEN: ${{ github.token }}
