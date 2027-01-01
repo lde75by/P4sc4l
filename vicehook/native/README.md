@@ -5,7 +5,7 @@ This optional Windows x64 ASI is an experimental citywide robbery-alarm adapter,
 ## Build and installation
 
 1. Download the matching P4sc4l repository ZIP and replace the Lua files under `mods/scripts/p4sc4l` (preserve the assignment store).
-2. Use `P4sc4lAlarm.asi` from the matching v0.8.0 release asset. Alternatively build with Visual Studio C++ Build Tools and CMake in a Windows developer terminal:
+2. Use `P4sc4lAlarm.asi` from the matching v0.8.1 release asset. Alternatively build with Visual Studio C++ Build Tools and CMake in a Windows developer terminal:
 
    ```powershell
    cmake -S vicehook/native -B vicehook/native/build -A x64
@@ -14,9 +14,9 @@ This optional Windows x64 ASI is an experimental citywide robbery-alarm adapter,
    ```
 
 3. With the game closed, place only `P4sc4lAlarm.asi` beside `ViceHook.dll`, not inside the Lua script folder. Confirm `nativeAlarmHook` is true in installed settings.json. Keep `showAlarmCountdown` true for the HUD. Use a disposable story-mode test save and back up your saves first.
-4. Start the game, check ViceHook.log for `P4sc4lAlarm: experimental citywide robbery alarm detour installed; general dispatch unverified.` If it reports unsupported/conflicting, stop; no live hook is available. Do not trace the same native concurrently, and do not reload plugins or mods during an active live window.
+4. Start the game, check ViceHook.log for `P4sc4lAlarm: experimental citywide robbery alarm detour installed; general dispatch unverified.` If the robbery hook is unsupported, the separate incident route may still be available; check the incident-native availability line. Do not trace the same native concurrently, and do not reload plugins or mods during an active live window.
 5. Select **Disrupt police dispatch** and wait for confirmation. A supported player-attributed robbery alarm at any location should begin the countdown; the existing trace confirms only one native route. Check the log and observe whether normal alarm behavior resumes afterward.
-6. Other emergency-call routes and officer sightings are not intercepted. Check for normal behavior and crashes in a disposable save. If something is wrong, quit and remove the ASI or disable `nativeAlarmHook`. Real BuckMe payments remain disabled.
+6. The incident route may delay additional police dispatch after a new wanted incident is created. Direct officer sightings should restore/pass through. Existing officers and stars remain. Check for normal behavior and crashes in a disposable save. If something is wrong, quit and remove the ASI or disable `nativeAlarmHook` and `nativeDispatchIncident`. Real BuckMe payments remain disabled.
 
 ## Design
 
@@ -25,9 +25,13 @@ This optional Windows x64 ASI is an experimental citywide robbery-alarm adapter,
 - The detour accepts only the expected three scalar cells (location and two entity cells), a nonzero location ID, and a sampled current player entity. Other calls go directly to the original. It uses a fixed queue, deduplicates location hashes, and never sleeps or calls game functions on a native worker thread.
 - The first queued alarm activates the Lua shared window through ViceHook's documented event bus. Subsequent supported locations are queued within the same window. Lua's pause-aware countdown sends release at expiry; an independent runtime watchdog expires abandoned controls and prevents a window from renewing. The plugin attempts replay through nativeCall on its script fiber, bypassing its own detour. The actual engine acceptance of a deferred call, correct actor signature and all other police-report routes need testing.
 - If the protagonist changes or dies, a stale entity is not replayed; the window ends rather than guessing a new actor. Queue state is intentionally not persisted across process restarts. Full plugin hot reload during a native window may discard queued calls because unload is not a script fiber; **avoid it** until this has been validated. The Lua mod conservatively enters cooldown when loading an interrupted native window. This is not a production-ready alarm service.
-- The legacy branch observation code is no longer used. The preview button still works with no ASI; it intentionally labels the timer DISPATCH PREVIEW.
-- Only the robbery-alarm native is observed so far. A universal central dispatch hook and civilian emergency-call route are not established. This adapter does not claim to intercept those routes. The v2 event protocol prevents old binaries from arming new jobs.
+- The legacy branch observation code is no longer used. The preview button has been removed; no live countdown without a native event or attempted incident setter.
+- Only the robbery-alarm native is observed so far. A universal central dispatch hook and civilian emergency-call route are not established. This adapter does not claim to intercept those routes. The v3 event protocol prevents old binaries from arming new jobs.
 
 ## Tests
 
 `alarm_gate_test.cpp` tests matching, multiple locations, deduplication, rejection of other actors and zero location IDs, no extension, expiry/release and no re-arm of a consumed token. Lua mock tests cover the event bridge and countdown, including no timer before activation. These are not game-engine tests. Windows builds are configured in GitHub Actions; portable gate tests can also run with a C++17 compiler.
+
+## Incident-level adapter (v0.8.1)
+
+Lua `dispatch_incident.lua` uses three inferred game natives from the exact ViceHook NativeDB and documented typed `vh.native` API, after the ASI confirms they exist on build 1.0.2.1. It samples the current player's incident on the wanted event and at a throttled interval while armed/active, only after observing zero wanted, excludes direct sighting, and attempts restoration on expiry, direct sight, mission event or unload. No global police behavior or wanted level is modified. An already dispatched order is outside its control. The setter has no readback and original enabled state cannot be queried through the known API. A crash or game transition can prevent restoration; use a throwaway save. The direct-sight check and getter's law-faction argument are inferred and require in-game validation. The v3 bridge acknowledges arming and logs held/passed events; older binaries cannot activate it.

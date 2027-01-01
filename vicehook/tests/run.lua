@@ -1,9 +1,9 @@
 package.path="vicehook/scripts/p4sc4l/?.lua;"..package.path
 local Core=require("core")
 local Countdown=require("countdown")
-local c={fee=10000,minPreparationGameMinutes=30,maxPreparationGameMinutes=60,
+local c={fee=10000,minPreparationRealSeconds=60,maxPreparationRealSeconds=120,
     minDelayRealSeconds=120,maxDelayRealSeconds=300,cooldownGameMinutes=300,
-    minPreparationRealSeconds=60,nativeAlarmHook=true,showAlarmCountdown=true,
+    nativeAlarmHook=true,nativeDispatchIncident=true,showAlarmCountdown=true,
     unlockMode="Immediate",dialogueLanguage="en",previewBalance=50000}
 local d={quote="{fee} via {currency}",accepted="Accepted",ready="I hacked the comms network. it should take some time until they figure it out",busy="Busy",cooldown="Cooldown"}
 local function eq(a,b) assert(a==b,tostring(a).." ~= "..tostring(b)) end
@@ -12,7 +12,7 @@ local function buy(f) eq(f:offer().fee,10000); assert(f:accept()) end
 local tests={}
 tests["Shared dispatch window, separate clocks, direct sightings and cooldown"]=function()
     local f=new(math.min);buy(f);eq(f.s.balance,40000);assert(not f:offer())
-    f:advance(29,1000);eq(f.s.phase,"preparing");eq(f:advance(1,0),"ready")
+    f:advance(999,59);eq(f.s.phase,"preparing");eq(f:advance(0,1),"ready")
     f:advance(999,999);eq(f.s.phase,"armed")
     assert(not f:request_dispatch_delay("direct-officer"));assert(not f:request_dispatch_delay("unknown"))
     local delay,started=f:request_dispatch_delay("remote-report");eq(delay,120);assert(started)
@@ -24,13 +24,13 @@ end
 tests["Decline, funds, upper ranges and validated cooldown"]=function()
     local f=new(math.max);f:offer();f:decline();assert(not f:accept());eq(f.s.balance,50000)
     f.s.balance=9999;f:offer();assert(not f:accept());eq(f.s.balance,9999)
-    f.s.balance=50000;buy(f);eq(f.s.delay,300);eq(f.s.remaining,60)
+    f.s.balance=50000;buy(f);eq(f.s.delay,300);eq(f.s.remaining,120)
     local bad={};for k,v in pairs(c) do bad[k]=v end;bad.cooldownGameMinutes=299;assert(not pcall(Core.validate,bad))
 end
 tests["Paid migration and no active company-window escalation"]=function()
     local f=new(math.min,{phase="preparing",balance=32123,remaining=10,delay=120,company="lombank",preparationRealRemaining=30})
-    eq(f.s.scope,"dispatch");eq(f.s.company,nil);eq(f.s.balance,32123);eq(f.s.remaining,10)
-    f:advance(10,29);eq(f.s.phase,"preparing");eq(f:advance(0,1),"ready")
+    eq(f.s.scope,"dispatch");eq(f.s.company,nil);eq(f.s.balance,32123);eq(f.s.remaining,60)
+    f:advance(10,59);eq(f.s.phase,"preparing");eq(f:advance(0,1),"ready")
     local old=new(math.min,{phase="effect",balance=32123,remaining=87,delay=120,company="lombank"})
     eq(old.s.phase,"cooldown");eq(old.s.remaining,300);eq(old.s.balance,32123)
     local reload=new(math.min,f.s);eq(reload.s.phase,"armed");assert(reload:preview_alarm())
@@ -42,7 +42,8 @@ local function phoneTest(custom,hasLogo,scenario)
     local epoch,real,layer=0,0,0
     local phoneOpen,mapOpen=false,false
     local keys={}
-    local alarmActive=false
+    local wanted,seen,incidentId=0,false,42
+    local writes={}
     local logs={}
     local badge=false
     local drawn={}
@@ -72,19 +73,22 @@ local function phoneTest(custom,hasLogo,scenario)
             image=function(id,x,y,w,h) eq(id,0); assert(math.abs(w-2*h)<0.00001); imageCount=imageCount+1 end},
         pad=function()count("pad");return {} end,key_down=function(k)return keys[k] or false end,
         block_input=function()end,block_pad=function()end,
-        game_state=function()count("gameState");return {free=not phoneOpen and not mapOpen,map=mapOpen} end,
-        on=function(name,fn)events[name]=fn end,emit=function(name,value)emitted[#emitted+1]={name,value} end,on_frame=function(fn)frame=fn end,
+        game_state=function()count("gameState");return {free=not phoneOpen and not mapOpen,map=mapOpen,phone=phoneOpen} end,
+        on=function(name,fn)events[name]=fn end,emit=function(name,value)emitted[#emitted+1]={name,value};return true end,on_frame=function(fn)frame=fn end,
         on_unload=function(fn)unload=fn end,
-        every=function(ms,fn)if ms==1000 then timer=fn elseif ms==150 then poll=fn else error("Unexpected timer") end end,native=function(name,hash)
+        every=function(ms,fn)if ms==1000 then timer=fn elseif ms==150 then poll=fn else error("Unexpected timer") end end,native=function(name,hash,a,b)
             if name=="CLOCK::VI_GET_CLOCK_EPOCH_SECONDS" then count("clock");return epoch
-            elseif name=="STREAMING::VI_IS_ROBBERY_LOCATION_ALARM_ACTIVE" then
-                count("alarm");assert(hash==0x77F7D5B4 or hash==0x12345678);return alarmActive end
+            elseif name==0x6471F11FF69D8A77 then return "ped"
+            elseif name==0xF6740262543ACD06 then return wanted
+            elseif name==0xC6083B9EAAA46238 then eq(hash,"ped");eq(a,0);eq(b,false);return incidentId
+            elseif name==0x6FD10A05F266475D then return seen
+            elseif name==0x37C62CA51CFFFBFF then eq(hash,incidentId);writes[#writes+1]=a;return end
             error("Unexpected native "..name)
         end,
         game_time=function()count("real");return real end,ticks=function()return real end
     }
     dofile("vicehook/scripts/p4sc4l/main.lua")
-    timer(); assert(registered)
+    timer(); assert(registered);poll()
     -- Frame callbacks in free roam must not call phone, clock, game-state or input APIs.
     if scenario=="performance" then
         local baseline=calls.phone
@@ -121,39 +125,45 @@ local function phoneTest(custom,hasLogo,scenario)
     eq(stored.inbox,nil); eq(stored.cardPending,nil)
     -- First tick establishes a fresh baseline; a large game-clock jump must not
     -- deliver early. The actual elapsed game-time minimum is separate.
-    epoch=3600; real=1000; timer(); eq(stored.phase,"preparing")
-    epoch=7200; real=2000; timer(); eq(stored.phase,"preparing"); eq(stored.inbox,nil)
-    for i=1,59 do real=real+1000;timer() end
+    epoch=3600; real=1000;poll();timer(); eq(stored.phase,"preparing")
+    epoch=7200; real=2000;poll();timer(); eq(stored.phase,"preparing"); eq(stored.inbox,nil)
+    for i=1,121 do real=real+1000;poll();timer() end
     eq(stored.phase,"armed")
     eq(calls.alarm,0) -- no branch polling
     eq(calls.hud,0);eq(card,nil); assert(badge) -- phone open: queue card, do not request it prematurely
-    phoneOpen=false; frame(); real=real+1000; timer(); eq(card,d.ready)
+    phoneOpen=false; frame(); real=real+1000; poll();timer(); eq(card,d.ready)
     assert(not stored.cardPending)
     if scenario=="native" then
         local token
-        for _,e in ipairs(emitted) do if e[1]=="p4sc4l:dispatch:v2:control" then token=e[2]:match("^([^|]+)|A|") or token end end
+        for _,e in ipairs(emitted) do if e[1]=="p4sc4l:dispatch:v3:control" then token=e[2]:match("^([^|]+)|A|") or token end end
         assert(token)
-        events["p4sc4l:dispatch:v2:ready"](nil,true)
-        events["p4sc4l:dispatch:v2:started"](nil,{token="stale",kind="robbery-report"});eq(stored.phase,"armed")
-        events["p4sc4l:dispatch:v2:started"](nil,{token=token,kind="unverified"});eq(stored.phase,"armed")
-        events["p4sc4l:dispatch:v2:started"](nil,{token=token,kind="robbery-report"})
+        events["p4sc4l:dispatch:v3:ready"](nil,true)
+        events["p4sc4l:dispatch:v3:started"](nil,{token="stale",kind="robbery-report"});eq(stored.phase,"armed")
+        events["p4sc4l:dispatch:v3:started"](nil,{token=token,kind="unverified"});eq(stored.phase,"armed")
+        events["p4sc4l:dispatch:v3:started"](nil,{token=token,kind="robbery-report"})
         eq(stored.phase,"effect");eq(stored.nativeWindow,true)
-        assert(table.concat(drawn," "):find("ALARM IN",1,true))
+        poll();assert(table.concat(drawn," "):find("ALARM IN",1,true))
         local before=stored.remaining;frame();assert(calls.hud>0)
         real=real+1000;timer();eq(stored.remaining,before-1)
-        events["p4sc4l:dispatch:v2:started"](nil,{token=token,kind="robbery-report"});eq(stored.remaining,before-1)
-        for i=1,301 do real=real+1000;timer() end
+        events["p4sc4l:dispatch:v3:started"](nil,{token=token,kind="robbery-report"});eq(stored.remaining,before-1)
+        for i=1,301 do real=real+1000;poll();timer() end
         eq(stored.phase,"cooldown")
         local found=false;for _,e in ipairs(emitted) do if e[2]==token.."|D" then found=true end end;assert(found)
+    elseif scenario=="incident" then
+        events["p4sc4l:dispatch:v3:incident-ready"](nil,true);poll()
+        -- A directly witnessed incident must be left alone.
+        wanted=3;seen=true;poll();eq(stored.phase,"armed");eq(#writes,0)
+        wanted=0;poll();wanted=3;seen=false;poll();eq(stored.phase,"effect");eq(writes[1],false)
+        poll();frame();assert(calls.hud>0)
+        local before=stored.remaining;mapOpen=true;poll();frame();local hidden=calls.hud;frame();eq(calls.hud,hidden)
+        real=real+1000;timer();eq(stored.remaining,before)
+        mapOpen=false;wanted=0;poll();wanted=3;seen=false;poll()
+        for i=1,301 do real=real+1000;poll();timer() end
+        eq(stored.phase,"cooldown");eq(writes[#writes],true)
     else
-        open(); press("ENTER"); eq(stored.phase,"effect")
-        press("ENTER") -- back to home; test another branch after time advances
-        for i=1,5 do real=real+1000;timer() end
-        local remaining=stored.remaining
-        press("ENTER");eq(stored.remaining,remaining)
-        assert(table.concat(drawn," "):find("Timer was not reset.",1,true))
-        for i=1,301 do real=real+1000;timer() end
-        eq(stored.phase,"cooldown")
+        open(); assert(not table.concat(drawn," "):find("Test dispatch",1,true));press("ENTER");eq(stored.phase,"armed")
+        phoneOpen=false;frame()
+
     end
     phoneOpen=false;local countBefore=calls.hud;frame();eq(calls.hud,countBefore)
     unload(); assert(not registered)
@@ -169,6 +179,7 @@ tests["Missing logo keeps app usable"]=function() phoneTest(false,false) end
 tests["Native icon survives settings replacement"]=function() phoneTest(true,true,"installedIcon") end
 tests["Idle frames avoid game API calls and failed shows are throttled"]=function() phoneTest(false,true,"performance") end
 tests["Live bridge starts countdown only on valid matching event and releases at expiry"]=function() phoneTest(false,true,"native") end
+tests["Experimental incident dispatch, direct sightings and HUD hiding"]=function() phoneTest(false,true,"incident") end
 tests["Countdown mm:ss format and cached layer lifecycle"]=function()
     eq(Countdown.format(300),"05:00");eq(Countdown.format(125.1),"02:06");eq(Countdown.format(59),"00:59");eq(Countdown.format(0),"00:00")
     local begins,frees,draws=0,0,0

@@ -2,6 +2,7 @@
 local Core=require("core")
 local Countdown=require("countdown")
 local NativeBridge=require("native_bridge")
+local Incident=require("dispatch_incident")
 local function json(name)
     local data,why=vh.json.decode(assert(vh.read_file(name),"Missing "..name))
     return assert(data,why)
@@ -17,7 +18,7 @@ if service.s.phase=="armed" and service.s.inbox and service.s.unread==nil then
 end
 -- Native call arguments cannot be restored across a process restart/reload.
 -- End any persisted live window conservatively, never re-arm it from a save.
-if service.s.phase=="effect" and service.s.nativeWindow then
+if service.s.phase=="effect" then
     service:advance(0,service.s.remaining)
 end
 local APP=vh.joaat("p4sc4l_preview")
@@ -43,13 +44,16 @@ local attached,chosen=false,false
 local titleLayer,contentLayer,visible=nil,nil,nil
 local page,rows,cursor,body="home",{},1,""
 local lastEpoch,lastReal,lastSave,lastCardAttempt
+local lastClockAllowed=false
 local padWas={}
 local waitRelease=false
 local dirty=true
 local countdown=Countdown.new(vh)
+local hudAllowed=false
+local stateCache=nil
 local function refreshCountdown()
     local s=service.s
-    countdown:update(config.showAlarmCountdown~=false and s.phase=="effect" and s.remaining or nil,s.nativeWindow==true)
+    countdown:update(config.showAlarmCountdown~=false and hudAllowed and s.phase=="effect" and s.nativeWindow and s.remaining or nil,s.source=="incident" and "DISPATCH IN" or "ALARM IN")
 end
 local function unlocked()
     return config.unlockMode=="Immediate" or vh.store.get("mission_unlocked",false)==true
@@ -127,11 +131,23 @@ local function close()
     chosen=false; hide(); service:decline(); page="home"
 end
 local home, inbox
-local bridge=NativeBridge.new(vh,service,config,function(event)
-    lastEpoch,lastReal=nil,event=="started" and vh.game_time() or nil
+local bridge
+local function liveChange(event)
+    lastEpoch,lastReal=nil,event=="started" and vh.ticks() or nil
+    lastClockAllowed=event=="started" and stateCache and stateCache.free==true
+    if event=="started" and service.s.source=="incident" and bridge then bridge:clear() end
     refreshCountdown()
     if chosen and page=="home" then home() end
-    vh.log("P4sc4l: live alarm window "..event)
+    vh.log("P4sc4l: live window "..event)
+end
+bridge=NativeBridge.new(vh,service,config,liveChange)
+local incident=Incident.new(vh,service,config,liveChange)
+-- The wanted event is post-change; sample immediately, not a second later.
+-- This can only affect further dispatch, not a star already assigned.
+vh.on("wanted_changed",function(_,v)
+    if service.s.phase~="armed" and service.s.phase~="effect" then return end
+    if type(v)=="table" then vh.log("P4sc4l dispatch: wanted event "..tostring(v.was).." -> "..tostring(v.level)) end
+    if bridge.incidentReady then stateCache=vh.game_state();incident:poll(stateCache) end
 end)
 local function offerDispatch()
     local q=service:offer()
@@ -144,7 +160,7 @@ local function offerDispatch()
             if ok then
                 lastEpoch,lastReal=nil,nil
                 updateBadge()
-                vh.log(string.format("P4sc4l: dispatch preparation: %.0f game min, %.0f gameplay sec minimum.",service.s.remaining,service.s.preparationRealRemaining))
+                vh.log(string.format("P4sc4l: preparation: %.0f gameplay sec.",service.s.remaining))
             end
             ui("result",ok and dialog.accepted or "Preview funds exhausted. No actual BuckMe charged.",{row("Back",home)})
         end),
@@ -170,32 +186,27 @@ home=function()
         ui("home","BuckMe checking: "..checking()..". Preview only: no real charge.",{
             row("Disrupt police dispatch",offerDispatch),row("Inbox",inbox),row("Close",close)})
     elseif s.phase=="armed" then
-        local native=config.nativeAlarmHook==true and bridge.ready
-        ui("home","Dispatch ready. "..(native and "Experimental robbery alarms only." or "Preview only; live dispatch unavailable."),{
-            row("Test dispatch window",function()
-                local seconds,started=service:preview_alarm()
-                if seconds then
-                    if started then lastEpoch,lastReal=nil,vh.game_time();bridge:clear();refreshCountdown() end
-                    ui("result","Preview window active. Real game alarms unchanged.",{row("Back",home)})
-                end
-            end),row("Inbox",inbox),row("Close",close)})
+        local native=config.nativeAlarmHook==true and bridge.armedAck
+        local info=bridge.incidentReady and "Experimental incident dispatch ready." or native and "Alarm bridge armed." or "Native bridge awaiting acknowledgement."
+        ui("home","Dispatch ready. "..info,{row("Inbox",inbox),row("Close",close)})
     elseif s.phase=="effect" then
-        local options={row("Inbox",inbox),row("Close",close)}
-        if not s.nativeWindow then table.insert(options,1,row("Test another report",function()
-            local seconds=service:preview_alarm()
-            if seconds then ui("result","Same window: "..Countdown.format(seconds).." left. Timer was not reset.",{row("Back",home)}) end
-        end)) end
-        ui("home",(s.nativeWindow and "Robbery alarm window: " or "Dispatch preview: ")..Countdown.format(s.remaining).." left. Reports share it.",options)
+        ui("home","Dispatch window: "..Countdown.format(s.remaining).." left.",{row("Inbox",inbox),row("Close",close)})
     else
         local message=s.phase=="cooldown" and dialog.cooldown or dialog.busy
-        if s.phase=="preparing" then message="Dispatch. "..message.." "..math.ceil(s.remaining).." game min; at least "..math.ceil(s.preparationRealRemaining).." gameplay sec left." end
+        if s.phase=="preparing" then message="Dispatch. "..message.." "..Countdown.format(s.remaining).." left." end
         ui("home",message.." ("..s.phase..")",{row("Inbox",inbox),row("Close",close)})
     end
 end
 local function attach()
     if attached or not unlocked() then return end
+    local began=vh.ticks()
     if not vh.phone_app_add(APP,ICON) then return end
     attached=true
+    vh.log("P4sc4l perf: app registration "..(vh.ticks()-began).." ms")
+end
+local function preparePhoneLayer()
+    if not attached or titleLayer then return end
+    local began=vh.ticks()
     vh.phone.state() -- start the native phone observer once
     titleLayer=record(function()
         vh.draw.rect(0.20,0.84,0.60,0.07,0x151A23F0)
@@ -203,10 +214,12 @@ local function attach()
         vh.draw.text("P4sc4l",logo~=nil and 0.55 or 0.5,0.855,0.027,0xFFFFFFFF,1)
     end)
     updateBadge()
+    vh.log("P4sc4l perf: phone observer/title layer "..(vh.ticks()-began).." ms")
     vh.log("P4sc4l: phone screen registered; home icon="..(ICON==CUSTOM_ICON and "custom (archive required)" or "default").."; setting="..tostring(config.nativeHomeIcon).."; marker="..tostring(installed)..".")
 end
 local function open()
     if not attached or not unlocked() then return end
+    hudAllowed=false;refreshCountdown()
     chosen=true; waitRelease=true
     home()
 end
@@ -221,7 +234,18 @@ end
 -- Focus/title updates do not need frame-rate polling. Failed layer shows
 -- are also retried here, rather than hammering the renderer every frame.
 vh.every(150,function()
+    local phase=service.s.phase
+    if phase=="effect" or phase=="armed" or phase=="preparing" then
+        stateCache=vh.game_state()
+        hudAllowed=stateCache and stateCache.free==true and not chosen
+        refreshCountdown()
+        if phase~="preparing" and bridge.incidentReady then incident:poll(stateCache) elseif incident.held then incident:restore("native availability lost") end
+    else
+        hudAllowed=false;refreshCountdown()
+        if incident.held then incident:restore("window ended") end
+    end
     if not attached then return end
+    if not titleLayer then preparePhoneLayer();return end
     if chosen then
         if contentLayer and not dirty and visible~=contentLayer and phoneFocused() then showLayer(contentLayer) end
     elseif phoneFocused() then showLayer(titleLayer)
@@ -230,7 +254,7 @@ end)
 local NAV_KEYS={"UP","DOWN","ENTER","BACK"}
 vh.on_frame(function()
     -- Only one cached draw call during active windows; otherwise no HUD work.
-    countdown:draw()
+    if hudAllowed and not chosen then countdown:draw() end
     if not chosen then return end
     if not phoneFocused() then close(); return end
     local pad=vh.pad() or {}
@@ -255,21 +279,25 @@ vh.on_frame(function()
 end)
 -- No F9 binding: VODKA Continued uses it for the performance panel.
 vh.every(1000,function()
-    attach()
+    if not attached then attach();return end
     local phase=service.s.phase
     -- Available/armed assignments have no running countdown. Avoid needless
     -- clock calls, save writes, and game-state inspection while waiting.
     if phase=="preparing" or phase=="effect" or phase=="cooldown" then
-        local epoch=vh.native("CLOCK::VI_GET_CLOCK_EPOCH_SECONDS")
-        local real=vh.game_time()
+        local epoch=phase=="cooldown" and vh.native("CLOCK::VI_GET_CLOCK_EPOCH_SECONDS") or 0
+        local real=vh.ticks()
+        local state=stateCache or (phase~="cooldown" and vh.game_state())
+        local allowed=state and not (state.loading or state.faded_out or state.fading or state.map or state.paused or state.pause_menu or state.cutscene or state.switching or state.dead or state.not_ready or state.menu)
         if type(epoch)=="number" and type(real)=="number" then
             local dm=lastEpoch and math.max(0,(epoch-lastEpoch)/60) or 0
-            local ds=lastReal and math.max(0,(real-lastReal)/1000) or 0
-            if dm>120 then dm=0 end; if ds>10 then ds=0 end
+            local ds=lastReal and lastClockAllowed and allowed and math.max(0,(real-lastReal)/1000) or 0
+            if dm>120 then dm=0 end; if ds>2.5 then ds=0 end
+            lastClockAllowed=allowed==true
             lastEpoch,lastReal=epoch,real
             local event=service:advance(dm,ds)
             if event then
                 if event=="ready" then updateBadge(); vh.log("P4sc4l: ready message queued.") end
+                if event=="effect_finished" then incident:restore("timer expired") end
                 if chosen and page=="home" then home() end
             elseif chosen and page=="home" and (phase=="preparing" or phase=="effect") then
                 -- Refresh the countdown at one Hz without moving the player's cursor.
@@ -280,7 +308,7 @@ vh.every(1000,function()
                 lastSave=real
             end
         else lastEpoch,lastReal=nil,nil end
-    else lastEpoch,lastReal=nil,nil end
+    else lastEpoch,lastReal=nil,nil;lastClockAllowed=false end
     refreshCountdown()
     bridge:sync()
     -- A native card is only requested in free roam, not while the phone/pause UI is active.
@@ -299,10 +327,10 @@ vh.every(1000,function()
     end
 end)
 vh.on_unload(function()
-    bridge:clear();countdown:clear();service:save(); hide()
+    incident:restore("mod unload");bridge:clear();countdown:clear();service:save(); hide()
     if contentLayer then vh.layer_free(contentLayer) end
     if titleLayer then vh.layer_free(titleLayer) end
     if attached then vh.phone_app_remove(APP) end
 end)
 refreshCountdown()
-vh.log("P4sc4l v0.8.0: citywide dispatch preview and experimental robbery alarm bridge; no real debit.")
+vh.log("P4sc4l v0.8.1: experimental incident dispatch and robbery alarm bridge; no real debit.")

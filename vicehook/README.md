@@ -1,25 +1,23 @@
-# P4sc4l v0.8.0 — Central dispatch
+# P4sc4l v0.8.1 — Experimental central police dispatch
 
-Offline GTA VI story mode, ViceHook 0.38.1 / VODKA Continued (game build 1.0.2.1). This replaces company selection with one central fictional police-dispatch assignment. The flat preview quote remains 10,000 BuckMe.
+Offline GTA VI story mode, ViceHook 0.38.1 / VODKA Continued, build 1.0.2.1. Tested v0.8.0 loaded the ASI and installed its detour but did not activate a live window; screenshots showed the simulation. v0.8.1 removes the simulated test button and adds a second experimental native route.
 
-## Install / update on Windows
+## Install / test on Windows
 
-1. Close the game and back up your saves, installed mod and `store.json`. Keep the old v0.7.0 release if you want to roll back. Install ViceHook with ViceLua.asi from its [official releases](https://github.com/0x000NULL/vicehook/releases).
-2. In the release ZIP, copy `scripts/p4sc4l` into the existing `mods/scripts/p4sc4l` folder (or `vicehook/scripts/p4sc4l` from the source ZIP). Replace all shipped Lua files, settings and manifest; preserve your store and home-icon marker. The old `alarm_probe.lua` is unused and can be removed.
-3. If using the experimental native integration, replace the old `P4sc4lAlarm.asi` beside ViceHook.dll with the new release ASI. The v0.7 protocol is intentionally incompatible. See [native README](native/README.md). Do not reload during a native window.
-4. Open the in-game phone, select P4sc4l and choose **Disrupt police dispatch**, then **Accept preview**. Use D-pad/Up/Down and A/Enter; B/Backspace returns. No company, map or waypoint selection.
-5. Wait for 30–60 game minutes and at least 60 seconds of gameplay. The ready message is placed in the inbox and a native card is requested in free roam.
-6. In preview, **Test dispatch window** starts one random 120–300 gameplay-second countdown. **Test another report** shares the remaining time without renewing. The HUD disappears at expiry and a five-game-hour cooldown starts. No charge or game alarm changes occur in preview.
-7. Optional live ASI: when attached on the known game build, the first supported player-attributed robbery alarm attempts to activate the real window. Other types of emergency calls have not been identified and remain unaffected. The HUD labels intercepted alarm windows ALARM IN and preview windows DISPATCH PREVIEW. Set `showAlarmCountdown` false to hide it.
+1. Close the game completely. Back up your game saves and existing mod directory. Use a disposable save in free roam, not a mission. Do not reload during an active window.
+2. Extract the matching release ZIP. Copy `scripts/p4sc4l` into the launcher's `mods/scripts/p4sc4l` folder, replacing the source, config and manifest. Replace `P4sc4lAlarm.asi` beside `ViceHook.dll`. Do not mix v0.8.0 and v0.8.1 files. Preserve the store if desired; to reset testing, rename `store.json` with the game closed.
+3. Launch the game. Check `ViceHook.log` for plugin loaded, v3 subscriptions ready and incident dispatch natives present. In P4sc4l accept the assignment. Wait 60–120 unpaused real gameplay seconds; the phone shows MM:SS. Ready message is requested as a native card outside the phone.
+4. Allow the mod to arm during free roam with no pre-existing wanted incident. The log should show Lua token arming and native acknowledgement. No test button remains. In an ordinary in-game test incident, observe the HUD, whether new police units arrive and the behavior after expiry. `DISPATCH IN` means the per-incident native setter was invoked; `ALARM IN` means the robbery-hook event arrived. Neither label verifies the actual game outcome.
+5. The incident route may show wanted stars immediately because it acts on an already-created incident, and it cannot recall units already dispatched. Officers who see the player should cause restoration/pass-through. The mod does not clear stars or make police ignore the player. A first dispatch order may precede the event/poll; this is not yet a universal emergency-call hook.
+6. The HUD is rendered only when the sampled game state reports free play. Timers use real elapsed time, excluding observed menu/loading/cutscene/pause intervals. The game may freeze Lua callbacks when paused; actual overlay visibility needs retesting. Cooldown remains five in-game hours.
+7. On expiry the adapter attempts to restore dispatch for the same current incident; see log. If anything is wrong, exit the game, disable both `nativeAlarmHook` and `nativeDispatchIncident` or remove the ASI, and reload the disposable save. Do not use this experimental release on your main save.
 
-## Gameplay and limits
+## Gameplay and diagnostics
 
-- One paid assignment at a time; no cancellation or refund after acceptance. Ready jobs have no expiry before their first qualifying event. Both protagonists share the mod-local state.
-- Direct police sightings are deliberately outside the dispatch rule; no wanted-level or police AI global suppression is applied.
-- The citywide scope is a gameplay rule. The current native extension only supports the previously observed game robbery alarm native, without bank or branch filtering. Full emergency-call coverage is pending an identified, validated game-native dispatch entry point. Native behavior remains untested in the game.
-- Paid preparing or armed v0.7.0 previews migrate to the dispatch assignment without another debit. Previously active company windows enter cooldown rather than silently upgrading into an active citywide window. Restore the backed-up store to roll back.
-- The app reads `vh.money("checking")` when available, but still uses the simulated ledger for payment. Actual BuckMe debit is disabled.
-- The future custom mission unlock remains optional. No ATM gameplay was added.
+- One assignment, random shared 120–300 seconds, no repeat extension, no refunds. Old active preview windows enter cooldown on restart; already-paid preparation migrates to the new timer. The fee remains simulated and no real BuckMe is deducted.
+- Log lines begin `P4sc4l bridge:`, `P4sc4l dispatch:`, `P4sc4lAlarm:` and `P4sc4l perf:`. Send the complete latest ViceHook.log, plus whether stars appeared, whether new responding units appeared during the timer, and whether dispatch resumed after it.
+- The per-incident native signatures are inferred and not game-tested in the [ViceHook v0.38.1 NativeDB](https://github.com/0x000NULL/vicehook/blob/v0.38.1/data/native-names.json). We do not know whether the game already disabled dispatch for an incident; the adapter limits changes to newly observed player incidents in free roam and avoids missions observed by the event bus. It restores only a still-current matching incident. Mission detection on load and restoration after a crash cannot be guaranteed.
+- Home-screen icon is optional and deferred. No ViceRPF needed for gameplay.
 
 ## Logo on the phone home screen (optional native texture)
 
@@ -57,6 +55,6 @@ ViceHook 0.38.0 added a restricted checking-account debit through a negative `mo
 
 ## Tests and limitations
 
-Run `lua vicehook/tests/run.lua` (Lua 5.4) or `python3 vicehook/tests/run.py` on Linux. Tests cover citywide window rules, preparation, balance, migration, direct-officer exclusion in the core, UI, HUD, event protocol and performance. C++ tests cover the robbery alarm gate. These are not game-engine tests. General dispatch, native replay, live BuckMe debit, phone contact/message database, home-screen texture and save-slot isolation remain unverified.
+11 Lua mock groups and the portable C++ gate test pass locally. Coverage includes timing, migration, no test button, incident state, direct sighting, HUD hiding, bridge events and performance. These are not game-engine tests. Actual dispatch changes, the exact incident argument semantics, restoration and screen-state detection are unverified. Phone registration has been split and timed; the 5 ms warning may persist, as native work cannot be guaranteed to fit the budget.
 
 See [research](../docs/VICEHOOK_RESEARCH.md) and [project status](../PROJECT.md).

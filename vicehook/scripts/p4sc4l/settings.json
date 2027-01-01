@@ -1,7 +1,5 @@
 {
   "fee": 10000,
-  "minPreparationGameMinutes": 30,
-  "maxPreparationGameMinutes": 60,
   "minDelayRealSeconds": 120,
   "maxDelayRealSeconds": 300,
   "cooldownGameMinutes": 300,
@@ -11,5 +9,7 @@
   "previewBalance": 50000,
   "minPreparationRealSeconds": 60,
   "nativeAlarmHook": true,
-  "showAlarmCountdown": true
+  "showAlarmCountdown": true,
+  "maxPreparationRealSeconds": 120,
+  "nativeDispatchIncident": true
 }

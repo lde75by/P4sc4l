@@ -6,14 +6,14 @@ function M.validate(c)
     assert(type(c)=="table","Missing configuration")
     assert(whole(c.fee) and c.fee>0,"Invalid flat fee")
     for _,pair in ipairs({
-        {"minPreparationGameMinutes","maxPreparationGameMinutes"},
+        {"minPreparationRealSeconds","maxPreparationRealSeconds"},
         {"minDelayRealSeconds","maxDelayRealSeconds"}
     }) do
         local a,b=c[pair[1]],c[pair[2]]
         assert(whole(a) and whole(b) and a>0 and b>=a,"Invalid "..pair[1])
     end
     assert(c.minDelayRealSeconds>=120 and c.maxDelayRealSeconds<=300,"Delay must be 120–300 seconds")
-    assert(whole(c.minPreparationRealSeconds) and c.minPreparationRealSeconds>=60,"Minimum preparation: 60 gameplay seconds")
+    assert(whole(c.minPreparationRealSeconds) and c.minPreparationRealSeconds>=60 and c.maxPreparationRealSeconds<=120,"Minimum preparation: 60 gameplay seconds")
     assert(whole(c.cooldownGameMinutes) and c.cooldownGameMinutes>=300,"Minimum cooldown: 300")
     assert(whole(c.previewBalance) and c.previewBalance>=0,"Invalid preview balance")
     assert(c.unlockMode=="Immediate" or c.unlockMode=="Mission","Invalid unlock mode")
@@ -45,8 +45,10 @@ function M.new(c,saved,persist,rng)
     end
     if self.s.phase=="preparing" then
         self.s.inbox=nil;self.s.unread=nil;self.s.cardPending=nil
-        if type(self.s.preparationRealRemaining)~="number" or self.s.preparationRealRemaining<0 or self.s.preparationRealRemaining~=self.s.preparationRealRemaining then
-            self.s.preparationRealRemaining=c.minPreparationRealSeconds
+        if self.s.preparationClock~="gameplay-seconds" then
+            -- Preserve paid assignment; old remaining game minutes are not seconds.
+            self.s.remaining=math.max(c.minPreparationRealSeconds,math.min(c.maxPreparationRealSeconds,self.s.preparationRealRemaining or c.minPreparationRealSeconds))
+            self.s.preparationRealRemaining=nil;self.s.preparationClock="gameplay-seconds";migrated=true
         end
     end
     function self:save() persist(self.s) end
@@ -61,9 +63,9 @@ function M.new(c,saved,persist,rng)
         local q=self.quote;self.quote=nil
         if not q or self.s.phase~="available" or self.s.balance<q.fee then return false end
         self.s={phase="preparing",balance=self.s.balance-q.fee,scope="dispatch",
-            remaining=rng(c.minPreparationGameMinutes,c.maxPreparationGameMinutes),
+            remaining=rng(c.minPreparationRealSeconds,c.maxPreparationRealSeconds),
             delay=rng(c.minDelayRealSeconds,c.maxDelayRealSeconds),
-            preparationRealRemaining=c.minPreparationRealSeconds}
+            preparationClock="gameplay-seconds"}
         self:save()
         return true
     end
@@ -86,9 +88,8 @@ function M.new(c,saved,persist,rng)
         assert(gameMinutes>=0 and realSeconds>=0,"Clock cannot go backwards")
         local s=self.s
         if s.phase=="preparing" then
-            s.remaining=math.max(0,s.remaining-gameMinutes)
-            s.preparationRealRemaining=math.max(0,s.preparationRealRemaining-realSeconds)
-            if s.remaining==0 and s.preparationRealRemaining==0 then
+            s.remaining=math.max(0,s.remaining-realSeconds)
+            if s.remaining==0 then
                 s.phase="armed";s.inbox=true;s.unread=true;s.cardPending=true;self:save();return "ready"
             end
         elseif s.phase=="effect" then

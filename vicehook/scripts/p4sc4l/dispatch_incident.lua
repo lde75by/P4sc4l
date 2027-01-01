@@ -1,0 +1,80 @@
+-- Experimental in-game incident-level dispatch adapter. Uses only documented
+-- ViceHook native IDs for the player's own newly created wanted incident.
+-- It does not erase stars, change police AI or alter other incidents.
+local M={}
+local PLAYER=0x6471F11FF69D8A77
+local WANTED=0xF6740262543ACD06
+local INCIDENT=0xC6083B9EAAA46238
+local SEEN=0x6FD10A05F266475D
+local DISPATCH=0x37C62CA51CFFFBFF
+function M.new(vh,service,config,onChange)
+    local self={clean=false,held=nil,failed=false,mission=false,last=nil,blocked=nil,logTimes={}}
+    local function log(s)
+        local now=vh.ticks();local last=self.logTimes[s]
+        if not last or now-last>=5000 then vh.log("P4sc4l dispatch: "..s);self.logTimes[s]=now end
+    end
+    local function call(id,...)
+        local ok,value=pcall(vh.native,id,...)
+        if not ok then log("native error: "..tostring(value));self.failed=true end
+        return ok,value
+    end
+    local function current()
+        local ok,ped=call(PLAYER);if not ok or not ped then return end
+        local ok2,stars=call(WANTED,ped);if not ok2 or type(stars)~="number" then return end
+        if stars<=0 then return -1,stars end
+        local ok3,id=call(INCIDENT,ped,0,false)
+        if not ok3 or type(id)~="number" or id%1~=0 then return end
+        return id,stars
+    end
+    function self:restore(reason)
+        if not self.held then return true end
+        local id=self.held
+        -- An incident ID may be recycled. Only touch it if the current player
+        -- still owns the same active incident. Ended incidents need no restore.
+        local now,stars=current()
+        if now==nil then log("restore pending: current incident unreadable");return false end
+        if now==id and stars>0 then
+            if not call(DISPATCH,id,true) then return false end
+            log("dispatch restore requested for incident "..id.." ("..reason..")")
+        else log("incident ended/changed; no stale write ("..reason..")") end
+        self.held=nil;return true
+    end
+    function self:reset(reason)
+        self:restore(reason);self.clean=false;self.last=nil;self.blocked=nil
+    end
+    function self:poll(state)
+        local phase=service.s.phase
+        if config.nativeDispatchIncident~=true or self.mission or self.failed or (phase~="armed" and phase~="effect") then
+            self:restore("inactive");self.clean=false;self.last=nil;return
+        end
+        if not state or state.loading or state.faded_out or state.fading or state.switching or state.dead or state.cutscene or state.not_ready or state.paused or state.pause_menu or state.map then
+            self:restore("not in gameplay");self.clean=false;return
+        end
+        local id,stars=current()
+        if id==nil then return end
+        if id~=self.last then log("wanted="..stars.." incident="..id);self.last=id end
+        if self.held and self.held~=id then self:restore("incident changed") end
+        if stars==0 then self.clean=true;self.blocked=nil;return end
+        if id<0 or (not self.clean and not self.held) or self.blocked==id then return end
+        local ok,seen=call(SEEN,id,false)
+        if not ok or type(seen)~="boolean" then return end
+        if seen then
+            self:restore("direct police sighting");self.blocked=id;self.clean=false
+            log("direct sighting; dispatch untouched for incident "..id);return
+        end
+        if self.held then return end
+        if state.free~=true then return end
+        if not call(DISPATCH,id,false) then return end
+        self.held=id;log("experimental dispatch delay requested for incident "..id.."; stars remain")
+        local _,started=service:request_dispatch_delay("remote-report")
+        if started then
+            service.s.nativeWindow=true;service.s.source="incident";service:save();onChange("started")
+        end
+    end
+    vh.on("mission_started",function() self.mission=true;self:reset("mission started") end)
+    vh.on("mission_ended",function() self.mission=false;self.clean=false end)
+    vh.on("player_died",function() self:reset("player died") end)
+    vh.on("player_spawned",function() self:reset("player spawned") end)
+    return self
+end
+return M

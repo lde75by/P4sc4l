@@ -1,33 +1,23 @@
 # P4sc4l — project status
 
 **Last updated:** 2027-01-01  
-**Gameplay version:** v0.8.0 (central dispatch preview and experimental robbery alarm ASI)  
+**Gameplay version:** v0.8.1 (experimental incident dispatch and robbery alarm ASI)  
 **Target:** Windows offline GTA VI story mode, VODKA Continued / ViceHook 0.38.1.
 
 ## 1. Approved design
 
 - P4sc4l phone app; no company or location selection. Fictional central police dispatch disruption applies citywide to remote reports, not direct police sightings.
 - Flat 10,000 BuckMe fee; payment is simulated until actual debit/service validation. No duplicate assignments, refund or cancellation after acceptance.
-- Preparation: 30–60 in-game minutes and at least 60 gameplay seconds. Ready message: "I hacked the comms network. it should take some time until they figure it out".
+- Preparation: 60–120 real gameplay seconds. Ready message: "I hacked the comms network. it should take some time until they figure it out".
 - Armed indefinitely until a qualifying dispatch attempt; then one shared random 120–300 gameplay-second window with visible MM:SS countdown. Further reports never extend it. Five-game-hour cooldown on expiry.
 - Shared player state, immediate availability by default, optional future mission unlock. Existing paid preparing/armed previews migrate without another charge; previously active company windows enter cooldown.
 
-## 2. Status
+## 2. Status / v0.8.0 test findings
 
-| Component | Status |
-|---|---|
-| Phone app/header logo | Confirmed in earlier user tests |
-| Home tile texture | Separate ViceRPF package; unverified |
-| Citywide gameplay UI/lifecycle | Implemented and offline tested |
-| Universal emergency dispatch interception | Pending: native entry point not identified |
-| Robbery alarm interception | Experimental ASI using observed game native, no company filter; unverified in-game |
-| Direct police sighting | Not intercepted by mod policy; in-game behavior unverified |
-| BuckMe | Read-only checking API and simulated fee; real debit disabled |
-| Native card | Requested via phone API; real display unverified |
-| HUD and persistence | Implemented and offline tested; native save-slot separation pending |
-| Prior version | v0.7.0 preserves company-specific design and countdown |
-
-The original trace identified a robbery alarm native and one Lombank location. It did not establish the central dispatch or witness emergency-call pathway. The new ASI handles only the observed robbery-alarm interface, with player attribution and the same bounded queue, watchdog and replay checks. No global police/wanted-level workaround is used. The distinct v2 event protocol prevents accidental activation by older ASIs. Universal dispatch, actual deferral and replay remain pending in-game validation. See [native README](vicehook/native/README.md).
+- User log confirmed ASI loaded and detour installed, but no live interception; simulation timer and immediate stars/police observed. Preparation took seven real minutes. 7.5 ms startup Lua warning remained. Countdown appeared over loading screens.
+- v0.8.1: removed manual preview trigger; v3 readiness and arm acknowledgements; new incident-level dispatch adapter with direct-sighting guard and restore attempt; no star-clearing workaround. The adapter can only request a change after an incident exists. Stars and units already dispatched are not removed. Universal emergency-call interception and actual game behavior remain unverified.
+- Preparation now random 60–120 unpaused real seconds, effect 120–300 real seconds, cooldown 5 in-game hours. State-gated HUD and split/timed registration implemented. Actual overlay hiding and performance still need real-game verification.
+- 11/11 Lua mock groups and portable C++ test passed. NativeDB signatures are inferred; use only a disposable free-roam save. Real debit disabled until actual service validation. Home tile deferred by agreement. The previous v0.8.0 and v0.7.0 releases remain available.
 
 ## 3. Proposed expansion: fictional ATM skimmer gameplay
 
@@ -56,7 +46,7 @@ The original trace identified a robbery alarm native and one Lombank location. I
 | Persistence | Mod-local state feasible; save-slot binding and offline progression rules not agreed |
 | Balance tuning | Installation time, item acquisition/cost, concurrent limit and probability curve remain unconfirmed |
 
-Suggested architecture, not approved: keep this in a separate optional gameplay module with its own JSON settings, state, timers, tests and native adapter. Do not mix it into the alarm assignment lifecycle or enable it by default. No ATM source code or implementation is included in v0.8.0.
+Suggested architecture, not approved: keep this in a separate optional gameplay module with its own JSON settings, state, timers, tests and native adapter. Do not mix it into the alarm assignment lifecycle or enable it by default. No ATM source code or implementation is included in v0.8.1.
 
 ## 4. Next steps
 

@@ -1,10 +1,8 @@
 # P4sc4l
 
-## ViceHook v0.8.0 citywide dispatch
+## ViceHook v0.8.1 — experimental police dispatch
 
-[Install the Lua mod](vicehook/README.md) and optionally [install the experimental native alarm ASI](vicehook/native/README.md). Request central dispatch disruption directly from P4sc4l for a flat 10,000 simulated BuckMe, wait for the ready message, then use one shared 2–5 minute gameplay window with HUD countdown and five-game-hour cooldown. Company selection and location mapping are removed. A new protocol connects the native extension to the Lua app.
-
-**Actual integration:** The ASI attempts to defer the observed player-attributed robbery-alarm native at any in-game location; it does not yet intercept general emergency calls (including witnesses) or police sightings. The universal dispatch feature is a gameplay preview and integration target, not a confirmed live effect. Real BuckMe debit remains disabled. The preceding company-specific version is archived as v0.7.0.
+[Install the release](vicehook/README.md). Purchase the citywide assignment for 10,000 simulated BuckMe; preparation is now 60–120 unpaused real seconds, followed by one 120–300 second extra window and five-game-hour cooldown. The test button is removed from the phone; only live adapter events start the HUD. The new ASI/Lua v3 bridge logs native availability and arm acknowledgement. The new experimental incident adapter requests that the player's newly created wanted incident stop dispatching additional units, restoring the setting at expiry or direct police sighting. It does not erase wanted stars or remove existing officers. Neither actual response delay nor universal emergency reports are proven in game. Payment remains simulated. See [native details](vicehook/native/README.md).
 
 ## Original C# v0.1.0 prototype (historical rules)
 

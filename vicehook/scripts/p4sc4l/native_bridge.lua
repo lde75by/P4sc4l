@@ -2,45 +2,59 @@
 -- accepted for this run's token and the current dispatch assignment.
 local M={}
 function M.new(vh,service,config,onChange)
-    local self={ready=false,token=nil,sent=false,sequence=0,helloTick=0}
+    local self={ready=false,incidentReady=false,token=nil,sent=false,sequence=0,helloTick=0,armedAck=false}
     local function emit(message)
-        if type(vh.emit)=="function" then vh.emit("p4sc4l:dispatch:v2:control",message) end
+        if type(vh.emit)=="function" then
+            local ok=vh.emit("p4sc4l:dispatch:v3:control",message)
+            if ok==false and not self.sendFailed then vh.log("P4sc4l bridge: event send failed");self.sendFailed=true end
+        end
     end
     function self:clear()
         if self.sent and self.token then emit(self.token.."|D") end
-        self.sent=false;self.token=nil
+        self.sent=false;self.token=nil;self.armedAck=false
     end
     function self:sync()
         local s=service.s
-        if config.nativeAlarmHook~=true or type(vh.emit)~="function" or
-           (s.phase~="armed" and not(s.phase=="effect" and s.nativeWindow)) then self:clear();return end
+        if (config.nativeAlarmHook~=true and config.nativeDispatchIncident~=true) or type(vh.emit)~="function" or
+           (s.phase~="armed" and not(s.phase=="effect" and s.nativeWindow and s.source=="robbery")) then self:clear();return end
         if not self.token then
             self.sequence=self.sequence+1
             self.token=string.format("%d-%d-%d",math.floor(vh.ticks()),self.sequence,math.random(100000,999999))
-            vh.emit("p4sc4l:dispatch:v2:hello",true)
+            vh.emit("p4sc4l:dispatch:v3:hello",true)
+            vh.log("P4sc4l bridge: arming token "..self.token)
         end
         self.sent=true
         if s.phase=="armed" then
-            emit(self.token.."|A|"..s.delay)
+            if config.nativeAlarmHook==true then emit(self.token.."|A|"..s.delay) end
         else emit(self.token.."|E") end
         -- A plugin reload or a late load can change availability.
         self.helloTick=self.helloTick+1
-        if self.helloTick%5==0 then vh.emit("p4sc4l:dispatch:v2:hello",true) end
+        if self.helloTick%5==0 then vh.emit("p4sc4l:dispatch:v3:hello",true) end
     end
-    vh.on("p4sc4l:dispatch:v2:ready",function(_,v) self.ready=v==true end)
-    vh.on("p4sc4l:dispatch:v2:started",function(_,v)
+    vh.on("p4sc4l:dispatch:v3:ready",function(_,v)
+        local ready=v==true
+        if ready~=self.ready or not self.helloSeen then vh.log("P4sc4l bridge: native ready="..tostring(ready));self.helloSeen=true end
+        self.ready=ready
+    end)
+    vh.on("p4sc4l:dispatch:v3:incident-ready",function(_,v)
+        self.incidentReady=v==true; if not self.incidentSeen then vh.log("P4sc4l bridge: incident API present="..tostring(self.incidentReady));self.incidentSeen=true end
+    end)
+    vh.on("p4sc4l:dispatch:v3:armed",function(_,v)
+        if type(v)=="table" and v.token==self.token and not self.armedAck then self.armedAck=true;vh.log("P4sc4l bridge: native arm acknowledged") end
+    end)
+    vh.on("p4sc4l:dispatch:v3:started",function(_,v)
         if config.nativeAlarmHook~=true or type(v)~="table" or v.token~=self.token or not self.sent then return end
-        if service.s.phase=="effect" and service.s.nativeWindow then emit(self.token.."|E");return end
+        if service.s.phase=="effect" and service.s.nativeWindow and service.s.source=="robbery" then emit(self.token.."|E");return end
         if service.s.phase~="armed" then self:clear();return end
         if v.kind~="robbery-report" then return end
         local _,started=service:request_dispatch_delay("remote-report")
         if not started then self:clear();return end
-        service.s.nativeWindow=true;service:save()
+        service.s.nativeWindow=true;service.s.source="robbery";service:save()
         emit(self.token.."|E");onChange("started")
     end)
-    vh.on("p4sc4l:dispatch:v2:finished",function(_,v)
+    vh.on("p4sc4l:dispatch:v3:finished",function(_,v)
         if type(v)~="table" or v.token~=self.token then return end
-        if service.s.phase=="effect" and service.s.nativeWindow then
+        if service.s.phase=="effect" and service.s.nativeWindow and service.s.source=="robbery" then
             service:advance(0,service.s.remaining)
             onChange("finished")
         end
