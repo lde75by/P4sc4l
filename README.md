@@ -1,10 +1,8 @@
 # P4sc4l
 
-[Project status and roadmap](PROJECT.md)
+## ViceHook v0.7.0 company-wide integration
 
-## ViceHook v0.6.0 company-wide integration preview
-
-[Install the ViceHook Lua preview](vicehook/README.md) (no compiler required). Select a banking company or payday chain instead of a map location; 10,000 BuckMe preview fee, delayed confirmation, one shared 2–5 minute window across that company's branches, then a five-game-hour cooldown. Sixteen offline Lua tests passed. A native alarm trigger was confirmed in the user's trace; a new read-only alarm probe uses its observed Lombank location ID. Complete branch mapping, actual alarm deferral and real BuckMe deduction are still pending. [Research and technical limitations](docs/VICEHOOK_RESEARCH.md).
+[Install the Lua mod](vicehook/README.md) and optionally [build/install the experimental native alarm ASI](vicehook/native/README.md). Select a banking company or payday chain; 10,000 BuckMe preview fee, delayed confirmation, one shared 2–5 minute window, then a five-game-hour cooldown. The new HUD countdown appears on activation in MM:SS, not while the assignment is merely ready. The ASI source attempts real pre-execution alarm deferral and replay on the known game build; only one Lombank branch hash is mapped and live behavior is unverified. Eighteen Lua offline tests and the portable C++ alarm gate test pass. Real BuckMe deduction remains disabled.
 
 ## Original C# v0.1.0 prototype (historical rules)
 

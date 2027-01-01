@@ -73,5 +73,7 @@
     "bank-tequesta": "fleeca",
     "bank-ambrosia": "shorefront"
   },
-  "nativeAlarmDiagnostics": true
+  "nativeAlarmDiagnostics": true,
+  "nativeAlarmHook": true,
+  "showAlarmCountdown": true
 }

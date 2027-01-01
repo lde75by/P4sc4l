@@ -1,6 +1,8 @@
--- ViceHook company-wide phone integration. Native alarm observation only.
+-- ViceHook company-wide phone integration with optional experimental native ASI.
 local Core=require("core")
 local AlarmProbe=require("alarm_probe")
+local Countdown=require("countdown")
+local NativeBridge=require("native_bridge")
 local function json(name)
     local data,why=vh.json.decode(assert(vh.read_file(name),"Missing "..name))
     return assert(data,why)
@@ -13,6 +15,11 @@ local service=Core.new(config,vh.store.get(STORAGE,nil),function(s) vh.store.set
 -- One-time migration: an armed assignment from v0.2 gets its native card retried.
 if service.s.phase=="armed" and service.s.inbox and service.s.unread==nil then
     service.s.unread=true; service.s.cardPending=true; service:save()
+end
+-- Native call arguments cannot be restored across a process restart/reload.
+-- End any persisted live window conservatively, never re-arm it from a save.
+if service.s.phase=="effect" and service.s.nativeWindow then
+    service:advance(0,service.s.remaining)
 end
 local APP=vh.joaat("p4sc4l_preview")
 -- Native tile pictures are name64 keys, not overlay texture handles.
@@ -40,6 +47,11 @@ local lastEpoch,lastReal,lastSave,lastCardAttempt
 local padWas={}
 local waitRelease=false
 local dirty=true
+local countdown=Countdown.new(vh)
+local function refreshCountdown()
+    local s=service.s
+    countdown:update(config.showAlarmCountdown~=false and s.phase=="effect" and s.remaining or nil,s.nativeWindow==true)
+end
 local function unlocked()
     return config.unlockMode=="Immediate" or vh.store.get("mission_unlocked",false)==true
 end
@@ -117,6 +129,12 @@ local function close()
 end
 local home, inbox, chooseCategory, chooseCompany
 local probe=AlarmProbe.new(vh.native,vh.log)
+local bridge=NativeBridge.new(vh,service,config,function(event)
+    lastEpoch,lastReal=nil,event=="started" and vh.game_time() or nil
+    refreshCountdown()
+    if chosen and page=="home" then home() end
+    vh.log("P4sc4l: live alarm window "..event)
+end)
 local function companyName(id)
     local co=service:company(id)
     return co and co.name or "Legacy assignment"
@@ -186,20 +204,22 @@ home=function()
     elseif s.phase=="armed" then
         local co=service:company(s.company)
         local diagnostic=co and #co.nativeLocationHashes>0 and config.nativeAlarmDiagnostics==true
-        ui("home",companyName(s.company).." ready. "..(diagnostic and "Native alarm observation only." or "Native alarm delay unavailable."),{
+        local native=co and #co.nativeLocationHashes>0 and config.nativeAlarmHook==true and bridge.ready
+        ui("home",companyName(s.company).." ready. "..(native and "Experimental native hook ready." or diagnostic and "Native alarm observation only." or "Native alarm delay unavailable."),{
             row("Test company window",function()
                 local seconds,started=service:preview_alarm(s.company)
                 if seconds then
-                    if started then lastEpoch,lastReal=nil,nil end
+                    if started then lastEpoch,lastReal=nil,vh.game_time();bridge:clear();refreshCountdown() end
                     ui("result","Preview window active. Real game alarms unchanged.",{row("Back",home)})
                 end
             end),row("Inbox",inbox),row("Close",close)})
     elseif s.phase=="effect" then
-        ui("home",companyName(s.company).." preview window: "..math.ceil(s.remaining).." sec left. All branches share it.",{
-            row("Test another branch",function()
-                local seconds=service:preview_alarm(s.company)
-                if seconds then ui("result","Same window: "..math.ceil(seconds).." sec left. Timer was not reset.",{row("Back",home)}) end
-            end),row("Inbox",inbox),row("Close",close)})
+        local options={row("Inbox",inbox),row("Close",close)}
+        if not s.nativeWindow then table.insert(options,1,row("Test another branch",function()
+            local seconds=service:preview_alarm(s.company)
+            if seconds then ui("result","Same window: "..Countdown.format(seconds).." left. Timer was not reset.",{row("Back",home)}) end
+        end)) end
+        ui("home",companyName(s.company)..(s.nativeWindow and " alarm window: " or " preview window: ")..Countdown.format(s.remaining).." left. All branches share it.",options)
     else
         local message=s.phase=="cooldown" and dialog.cooldown or dialog.busy
         if s.phase=="preparing" then message=companyName(s.company)..". "..message.." "..math.ceil(s.remaining).." game min; at least "..math.ceil(s.preparationRealRemaining).." gameplay sec left." end
@@ -243,7 +263,8 @@ vh.every(150,function()
 end)
 local NAV_KEYS={"UP","DOWN","ENTER","BACK"}
 vh.on_frame(function()
-    -- Free-roam hot path: no native calls, input polling or allocations.
+    -- Only one cached draw call during active windows; otherwise no HUD work.
+    countdown:draw()
     if not chosen then return end
     if not phoneFocused() then close(); return end
     local pad=vh.pad() or {}
@@ -294,6 +315,8 @@ vh.every(1000,function()
             end
         else lastEpoch,lastReal=nil,nil end
     else lastEpoch,lastReal=nil,nil end
+    refreshCountdown()
+    bridge:sync()
     -- Observe actual alarm state only while waiting for the selected company.
     -- A rising alarm state is already too late to defer it; don't consume the job.
     if config.nativeAlarmDiagnostics==true and service.s.phase=="armed" then
@@ -315,9 +338,10 @@ vh.every(1000,function()
     end
 end)
 vh.on_unload(function()
-    service:save(); hide()
+    bridge:clear();countdown:clear();service:save(); hide()
     if contentLayer then vh.layer_free(contentLayer) end
     if titleLayer then vh.layer_free(titleLayer) end
     if attached then vh.phone_app_remove(APP) end
 end)
-vh.log("P4sc4l v0.6.0: company-wide preview; native alarm observation only; no real debit or alarm deferral.")
+refreshCountdown()
+vh.log("P4sc4l v0.7.0: company-wide countdown and optional experimental native alarm bridge; no real debit.")

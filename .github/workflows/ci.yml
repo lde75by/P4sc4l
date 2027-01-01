@@ -1,5 +1,5 @@
 name: Build and test
-on: [push, pull_request, workflow_dispatch]
+on: [push, pull_request]
 permissions:
   contents: read
 jobs:
@@ -12,9 +12,15 @@ jobs:
           dotnet-version: '8.0.x'
       - run: dotnet build src/P4sc4l.Simulator/P4sc4l.Simulator.csproj -c Release
       - run: dotnet run --project tests/P4sc4l.Tests/P4sc4l.Tests.csproj -c Release
-  lua-test:
-    runs-on: ubuntu-latest
+  native-alarm:
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y lua5.4
-      - run: lua5.4 vicehook/tests/run.lua
+      - run: cmake -S vicehook/native -B vicehook/native/build -A x64
+      - run: cmake --build vicehook/native/build --config Release
+      - run: ctest --test-dir vicehook/native/build -C Release --output-on-failure
+      - uses: actions/upload-artifact@v4
+        with:
+          name: P4sc4lAlarm-Windows-x64
+          path: vicehook/native/build/Release/P4sc4lAlarm.asi
+          if-no-files-found: error

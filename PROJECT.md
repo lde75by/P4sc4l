@@ -1,9 +1,9 @@
 # P4sc4l — project status
 
-**Last updated:** 2026-12-31  
-**Current gameplay version:** v0.6.0 (ViceHook Lua integration preview)  
+**Last updated:** 2027-01-01  
+**Current gameplay version:** v0.7.0 (Lua and experimental native ASI)  
 **Target:** Windows, offline GTA VI story mode; user's runtime: VODKA Continued with ViceHook 0.38.1.  
-**Latest gameplay commit:** `13ea2c25ced580902de52309de49b5fed7575e84`
+**Gameplay source:** `main` branch / v0.7.0 manifest
 
 This document is the project handover and decision record. It distinguishes approved design, implemented preview logic, verified in-game behavior, and pending work. The original C# prototype is retained for historical reference; the active implementation is the ViceHook Lua mod.
 
@@ -20,6 +20,7 @@ This document is the project handover and decision record. It distinguishes appr
 - Preparation: random 30–60 in-game minutes, plus at least 60 seconds of unpaused gameplay. Upon completion, the message is: "I hacked the comms network. it should take some time until they figure it out".
 - A ready assignment remains armed indefinitely until the first matching robbery/alarm that can actually be deferred.
 - First matching robbery activates one random 120–300 gameplay-second window. All branches of that company share the window; another branch does not reset or extend it. Other companies remain unaffected.
+- A visible MM:SS countdown begins at the first matching alarm attempt (not during preparation or while armed); it disappears at expiry.
 - Normal alarm behavior resumes at expiry, followed by at least five in-game hours of cooldown. The player cannot buy another assignment while one is preparing, armed, active, or in cooldown.
 - The hacker does not refund payment if the player doesn't benefit from the service.
 - Shared assignment for Lucia and Jason; immediate availability by default, with a future custom mission unlock retained as an extension point.
@@ -38,18 +39,21 @@ This document is the project handover and decision record. It distinguishes appr
 | Company-wide window, branch eligibility, cooldown | Implemented as preview/core rules; offline tested |
 | Native alarm activation | Confirmed by user's ViceTrace.log for one Lombank branch |
 | Native read-only alarm observer | Implemented in v0.6.0; actual Lua query needs in-game validation |
-| Actual alarm deferral | Not implemented; no police/wanted-level workaround |
+| Actual alarm deferral | Experimental Windows ASI source implemented; build and live game validation pending; no global police/wanted-level workaround |
+| HUD countdown | Implemented as cached layer for preview or intercepted native window, tested offline |
 | Persistence | Mod-local store; legacy paid previews migrated; native game save-slot isolation pending |
 | Performance | Idle-frame calls reduced and retries throttled in v0.5.1; offline regression tests pass, actual frame cost needs rechecking |
-| Tests | 16/16 Lua offline test groups passed for v0.6.0; no full in-game end-to-end verification |
+| Tests | 18/18 Lua offline test groups and portable C++ gate test passed for v0.7.0; no full in-game end-to-end verification |
 
 ### Native alarm evidence and blockers
 
 The user captured `VI_TRIGGER_ROBBERY_LOCATION_ALARM` (0x458EBEB961382E0A) and `VI_IS_ROBBERY_LOCATION_ALARM_ACTIVE` (0xBB37C9E0E033A2A5) switching from false to true. Low 32-bit location hash: `77F7D5B4`. The user identified the company as Lombank but does not remember the exact branch. `VI_START_ROBBERY_AT_LOCATION` was not observed in that trace.
 
-The new probe reads the mapped alarm while the selected company's job is armed. It makes no native alarm change and does not start the effect based on a late observation. The documented native watcher runs after a call; safe pre-execution interception and complete branch ownership still need investigation. Unknown native locations fail closed. No true debit is enabled before the paid service can be delivered.
+The new probe reads the mapped alarm while the selected company's job is armed. It makes no native alarm change and does not start the effect based on a late observation. The documented native watcher runs after a call. A separate experimental ASI now resolves and detours the target before execution, queues matching original arguments and attempts replay on expiry. Native handler attachment, exact actor match, replay and complete branch ownership still need in-game verification. Unknown native locations fail closed. No true debit is enabled before the paid service can be delivered.
 
 For the home icon, use the separate ViceRPF texture installer and mod loader; copying Lua files alone does not install the texture. A successful archive install and actual displayed icon have not been verified by the user. Collect installer output and the P4sc4l registration line in ViceHook.log if needed.
+
+See [native ASI documentation](vicehook/native/README.md) for build, installation and live-test restrictions. Do not hot-reload an active native window.
 
 ## 3. Proposed expansion: fictional ATM skimmer gameplay
 
@@ -78,12 +82,12 @@ For the home icon, use the separate ViceRPF texture installer and mod loader; co
 | Persistence | Mod-local state feasible; save-slot binding and offline progression rules not agreed |
 | Balance tuning | Installation time, item acquisition/cost, concurrent limit and probability curve remain unconfirmed |
 
-Suggested architecture, not approved: keep this in a separate optional gameplay module with its own JSON settings, state, timers, tests and native adapter. Do not mix it into the alarm assignment lifecycle or enable it by default. No ATM source code or implementation is included in v0.6.0.
+Suggested architecture, not approved: keep this in a separate optional gameplay module with its own JSON settings, state, timers, tests and native adapter. Do not mix it into the alarm assignment lifecycle or enable it by default. No ATM source code or implementation is included in v0.7.0.
 
 ## 4. Priorities and next steps
 
 1. Validate company-selection UI and current alarm-status probe on the user's actual runtime; collect additional native branch hashes only as needed through in-game testing.
-2. Establish reliable company/branch identification and a supported pre-execution alarm hook; validate shared window expiry and normal response for other companies, with fail-closed behavior on reload or faults.
+2. Build the first native ASI, then validate the pre-execution hook, branch ownership, shared window expiry and ordinary alarms for other companies on a disposable story-mode save. Full plugin reload is not safe during an active native window.
 3. Validate real BuckMe debit and transaction persistence on a disposable/story-mode test save only after the actual purchased effect is working.
 4. Resolve native home-screen P4 icon installation and confirm the native message card; recheck performance in ViceMenu.
 5. Establish native save-slot separation and lifecycle behavior for reloads, protagonist changes, and later custom mission unlock.

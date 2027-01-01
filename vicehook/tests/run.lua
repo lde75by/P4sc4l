@@ -1,9 +1,10 @@
 package.path="vicehook/scripts/p4sc4l/?.lua;"..package.path
 local Core=require("core")
 local AlarmProbe=require("alarm_probe")
+local Countdown=require("countdown")
 local c={fee=10000,minPreparationGameMinutes=30,maxPreparationGameMinutes=60,
     minDelayRealSeconds=120,maxDelayRealSeconds=300,cooldownGameMinutes=300,
-    minPreparationRealSeconds=60,nativeAlarmDiagnostics=true,
+    minPreparationRealSeconds=60,nativeAlarmDiagnostics=true,nativeAlarmHook=true,showAlarmCountdown=true,
     unlockMode="Immediate",dialogueLanguage="en",previewBalance=50000,
     companies={{id="one",name="Demo bank",category="Bank",nativeLocationHashes={"77F7D5B4","12345678"}},
         {id="two",name="Other bank",category="Bank",nativeLocationHashes={"87654321"}},
@@ -64,7 +65,8 @@ local function phoneTest(custom,hasLogo,scenario)
     local badge=false
     local drawn={}
     local imageCount=0
-    local calls={phone=0,clock=0,real=0,gameState=0,pad=0,show=0,alarm=0}
+    local calls={phone=0,clock=0,real=0,gameState=0,pad=0,show=0,alarm=0,hud=0}
+    local emitted,recorded={},{}
     local showFails=false
     local freed={}
     local function count(name) calls[name]=calls[name]+1 end
@@ -82,14 +84,14 @@ local function phoneTest(custom,hasLogo,scenario)
             state=function()count("phone");return {open=phoneOpen,focused_app=123} end,
             show=function()count("show");return not showFails end,hide=function()end,
             text=function(sender,message)card=message;return 7 end},
-        layer_begin=function()layer=layer+1;drawn={};return layer end,layer_end=function()end,layer_free=function(id)assert(not freed[id], "double layer free");freed[id]=true end,
+        layer_begin=function(id)if not id then layer=layer+1;id=layer end;drawn={};recorded[id]=drawn;return id end,layer_end=function()end,layer_free=function(id)assert(not freed[id], "double layer free");freed[id]=true end,
         texture=function(name) eq(name,"logo.png"); if hasLogo then return 0 end end,
-        draw={rect=function()end,text=function(text)drawn[#drawn+1]=text end,
+        draw={rect=function()end,text=function(text)drawn[#drawn+1]=text end,layer=function(id)assert(not freed[id]);count("hud") end,
             image=function(id,x,y,w,h) eq(id,0); assert(math.abs(w-2*h)<0.00001); imageCount=imageCount+1 end},
         pad=function()count("pad");return {} end,key_down=function(k)return keys[k] or false end,
         block_input=function()end,block_pad=function()end,
         game_state=function()count("gameState");return {free=not phoneOpen and not mapOpen,map=mapOpen} end,
-        on=function(name,fn)events[name]=fn end,on_frame=function(fn)frame=fn end,
+        on=function(name,fn)events[name]=fn end,emit=function(name,value)emitted[#emitted+1]={name,value} end,on_frame=function(fn)frame=fn end,
         on_unload=function(fn)unload=fn end,
         every=function(ms,fn)if ms==1000 then timer=fn elseif ms==150 then poll=fn else error("Unexpected timer") end end,native=function(name,hash)
             if name=="CLOCK::VI_GET_CLOCK_EPOCH_SECONDS" then count("clock");return epoch
@@ -159,17 +161,35 @@ local function phoneTest(custom,hasLogo,scenario)
         -- A real observed alarm cannot consume a job before a deferral exists.
         eq(stored.phase,"armed")
     end
-    eq(card,nil); assert(badge) -- phone open: queue card, do not request it prematurely
+    eq(calls.hud,0);eq(card,nil); assert(badge) -- phone open: queue card, do not request it prematurely
     phoneOpen=false; frame(); real=real+1000; timer(); eq(card,d.ready)
     assert(not stored.cardPending)
-    open(); press("ENTER"); eq(stored.phase,"effect")
-    press("ENTER") -- back to home; test another branch after time advances
-    for i=1,5 do real=real+1000;timer() end
-    local remaining=stored.remaining
-    press("ENTER");eq(stored.remaining,remaining)
-    assert(table.concat(drawn," "):find("Timer was not reset.",1,true))
-    for i=1,301 do real=real+1000;timer() end
-    eq(stored.phase,"cooldown")
+    if scenario=="native" then
+        local token
+        for _,e in ipairs(emitted) do if e[1]=="p4sc4l:hook:control" then token=e[2]:match("^([^|]+)|A|") or token end end
+        assert(token)
+        events["p4sc4l:hook:ready"](nil,true)
+        events["p4sc4l:hook:started"](nil,{token="stale",hash="77F7D5B4"});eq(stored.phase,"armed")
+        events["p4sc4l:hook:started"](nil,{token=token,hash="77F7D5B4"})
+        eq(stored.phase,"effect");eq(stored.nativeWindow,true)
+        assert(table.concat(drawn," "):find("ALARM IN",1,true))
+        local before=stored.remaining;frame();assert(calls.hud>0)
+        real=real+1000;timer();eq(stored.remaining,before-1)
+        events["p4sc4l:hook:started"](nil,{token=token,hash="12345678"});eq(stored.remaining,before-1)
+        for i=1,301 do real=real+1000;timer() end
+        eq(stored.phase,"cooldown")
+        local found=false;for _,e in ipairs(emitted) do if e[2]==token.."|D" then found=true end end;assert(found)
+    else
+        open(); press("ENTER"); eq(stored.phase,"effect")
+        press("ENTER") -- back to home; test another branch after time advances
+        for i=1,5 do real=real+1000;timer() end
+        local remaining=stored.remaining
+        press("ENTER");eq(stored.remaining,remaining)
+        assert(table.concat(drawn," "):find("Timer was not reset.",1,true))
+        for i=1,301 do real=real+1000;timer() end
+        eq(stored.phase,"cooldown")
+    end
+    phoneOpen=false;local countBefore=calls.hud;frame();eq(calls.hud,countBefore)
     unload(); assert(not registered)
     if hasLogo then assert(imageCount>0) else eq(imageCount,0) end
     if scenario=="performance" then
@@ -234,6 +254,17 @@ tests["New job clears old completion and waits on both clocks"]=function()
 end
 tests["Native icon survives settings replacement"]=function() phoneTest(true,true,"installedIcon") end
 tests["Idle frames avoid game API calls and failed shows are throttled"]=function() phoneTest(false,true,"performance") end
+tests["Live bridge starts countdown only on valid matching event and releases at expiry"]=function() phoneTest(false,true,"native") end
+tests["Countdown mm:ss format and cached layer lifecycle"]=function()
+    eq(Countdown.format(300),"05:00");eq(Countdown.format(125.1),"02:06");eq(Countdown.format(59),"00:59");eq(Countdown.format(0),"00:00")
+    local begins,frees,draws=0,0,0
+    local h=Countdown.new({layer_begin=function(existing)begins=begins+1;return existing or 1 end,
+        layer_end=function()end,layer_free=function(id)eq(id,1);frees=frees+1 end,
+        draw={rect=function()end,text=function()end,layer=function(id)eq(id,1);draws=draws+1 end}})
+    h:draw();eq(draws,0);h:update(120,false);h:draw();eq(draws,1)
+    h:update(119.99,false);eq(begins,1);h:update(119,false);eq(begins,2)
+    h:update(0,false);h:draw();eq(frees,1);eq(draws,1);h:clear();eq(frees,1)
+end
 local count=0
 for name,fn in pairs(tests) do fn(); count=count+1; print("PASS "..name) end
 print(count.."/"..count.." tests passed")
