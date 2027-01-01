@@ -3,11 +3,13 @@ local Core=require("core")
 local Countdown=require("countdown")
 local NativeBridge=require("native_bridge")
 local Incident=require("dispatch_incident")
+local Payment=require("payment")
 local function json(name)
     local data,why=vh.json.decode(assert(vh.read_file(name),"Missing "..name))
     return assert(data,why)
 end
 local config=json("settings.json")
+local payment=Payment.new(vh)
 Core.validate(config)
 local dialog=json("dialogue."..config.dialogueLanguage..".json")
 local STORAGE="p4sc4l_preview_v1"
@@ -99,7 +101,7 @@ local function render()
         -- as width keeps the original square mark undistorted.
         if logo~=nil then vh.draw.image(logo,0.055,0.025,0.20,0.10) end
         vh.draw.text("P4sc4l",logo~=nil and 0.29 or 0.07,0.047,0.055,COLORS.text)
-        vh.draw.text("PREVIEW",0.92,0.105,0.023,COLORS.accent,2)
+        vh.draw.text(config.experimentalBuckMeDebit==true and "LIVE PAY" or "PREVIEW",0.92,0.105,0.023,COLORS.accent,2)
         local y=0.185
         for _,line in ipairs(wrap(body,32)) do
             if y>0.48 then break end
@@ -158,15 +160,20 @@ local function offerDispatch()
     if not q then return home() end
     local formattedFee=tostring(q.fee):reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,","")
     local quote=dialog.quote:gsub("{fee}",formattedFee):gsub("{currency}","BuckMe")
-    ui("quote","Central dispatch. "..quote.." Preview: no real debit.",{
-        row("Accept preview",function()
-            local ok=service:accept()
+    local realPayment=config.experimentalBuckMeDebit==true
+    ui("quote","Central dispatch. "..quote..(realPayment and " Experimental real debit." or " Preview: no real debit."),{
+        row(realPayment and "Accept and pay" or "Accept preview",function()
+            if realPayment and not (bridge.ready and bridge.incidentReady) then
+                service:decline();bridge:probe()
+                return ui("result","Native service not ready. No BuckMe charged.",{row("Back",home)})
+            end
+            local ok,reason=service:accept(realPayment and function(fee) return payment:charge(fee) end or nil)
             if ok then
                 lastEpoch,lastReal=nil,nil
                 updateBadge()
                 vh.log(string.format("P4sc4l: preparation: %.0f gameplay sec.",service.s.remaining))
             end
-            ui("result",ok and dialog.accepted or "Preview funds exhausted. No actual BuckMe charged.",{row("Back",home)})
+            ui("result",ok and dialog.accepted or reason or "Preview funds exhausted. No actual BuckMe charged.",{row("Back",home)})
         end),
         row("Decline",function() service:decline(); home() end)
     })
@@ -187,7 +194,8 @@ home=function()
     local s=service.s
     if not unlocked() then return ui("home","Contact locked.",{row("Close",close)}) end
     if s.phase=="available" then
-        ui("home","BuckMe checking: "..checking()..". Preview only: no real charge.",{
+        if s.paymentPending then return ui("home","Payment unresolved. Check your BuckMe balance and reconcile before retrying.",{row("Close",close)}) end
+        ui("home","BuckMe checking: "..checking()..(config.experimentalBuckMeDebit==true and ". Experimental real debit enabled." or ". Preview only: no real charge."),{
             row("Disrupt police dispatch",offerDispatch),row("Inbox",inbox),row("Close",close)})
     elseif s.phase=="armed" then
         local native=config.nativeAlarmHook==true and bridge.armedAck
@@ -203,9 +211,13 @@ home=function()
 end
 local function attach()
     if attached or not unlocked() then return end
+    -- Do not initialize the phone UI in a loading screen or paused menu.
+    local state=vh.game_state()
+    if not clockAllowed(state) or not (state.free or state.phone) then return end
     local began=vh.ticks()
     if not vh.phone_app_add(APP,ICON) then return end
     attached=true
+    if config.experimentalBuckMeDebit==true then bridge:probe() end
     vh.log("P4sc4l perf: app registration "..(vh.ticks()-began).." ms")
 end
 local function preparePhoneLayer()
@@ -248,6 +260,8 @@ vh.every(150,function()
     end
     if not attached then return end
     if not observerReady then
+        local state=vh.game_state()
+        if not clockAllowed(state) or not (state.free or state.phone) then return end
         local began=vh.ticks()
         vh.phone.state() -- one observer initialization, separated from registration and layer creation
         observerReady=true
@@ -344,4 +358,4 @@ vh.on_unload(function()
     if attached then vh.phone_app_remove(APP) end
 end)
 refreshCountdown()
-vh.log("P4sc4l v0.8.2: shared incident/alarm window; experimental incident dispatch and robbery alarm bridge; no real debit.")
+vh.log("P4sc4l v0.8.3: site-aware alarm interception; experimental incident dispatch and robbery alarm bridge; real debit opt-in only.")

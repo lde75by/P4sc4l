@@ -43,6 +43,7 @@ local function phoneTest(custom,hasLogo,scenario)
     local phoneOpen,mapOpen,inventoryOpen=false,false,false
     local keys={}
     local wanted,seen,incidentId=0,false,42
+    local preStars,valid,witness=false,true,false
     local writes={}
     local logs={}
     local badge=false
@@ -80,7 +81,9 @@ local function phoneTest(custom,hasLogo,scenario)
             if name=="CLOCK::VI_GET_CLOCK_EPOCH_SECONDS" then count("clock");return epoch
             elseif name==0x6471F11FF69D8A77 then return "ped"
             elseif name==0xF6740262543ACD06 then return wanted
-            elseif name==0xC6083B9EAAA46238 then eq(hash,"ped");eq(a,0);eq(b,false);return incidentId
+            elseif name==0xC6083B9EAAA46238 then eq(hash,"ped");eq(a,0);eq(b,false);return (wanted>0 or preStars) and incidentId or -1
+            elseif name==0x2BEDDB95C60D4E45 then eq(hash,incidentId);return valid
+            elseif name==0xD7790B74961E7E88 then return witness
             elseif name==0x6FD10A05F266475D then return seen
             elseif name==0x37C62CA51CFFFBFF then eq(hash,incidentId);writes[#writes+1]=a;return end
             error("Unexpected native "..name)
@@ -92,10 +95,11 @@ local function phoneTest(custom,hasLogo,scenario)
     -- Frame callbacks in free roam must not call phone, clock, game-state or input APIs.
     if scenario=="performance" then
         local baseline=calls.phone
+        local gameStateBaseline=calls.gameState
         for i=1,600 do frame() end
         eq(calls.phone,baseline); eq(calls.pad,0); eq(calls.show,0)
         for i=1,10 do timer() end
-        eq(calls.clock,0); eq(calls.real,0); eq(calls.gameState,0)
+        eq(calls.clock,0); eq(calls.real,0); eq(calls.gameState,gameStateBaseline)
         phoneOpen=true; poll(); eq(calls.show,1)
         for i=1,600 do frame() end
         eq(calls.phone,baseline+2); eq(calls.pad,0); eq(calls.show,1)
@@ -135,25 +139,28 @@ local function phoneTest(custom,hasLogo,scenario)
     assert(not stored.cardPending)
     if scenario=="native" then
         local token
-        for _,e in ipairs(emitted) do if e[1]=="p4sc4l:dispatch:v4:control" then token=e[2]:match("^([^|]+)|A|") or token end end
+        for _,e in ipairs(emitted) do if e[1]=="p4sc4l:dispatch:v5:control" then token=e[2]:match("^([^|]+)|A|") or token end end
         assert(token)
-        events["p4sc4l:dispatch:v4:ready"](nil,true)
-        events["p4sc4l:dispatch:v4:started"](nil,{token="stale",kind="robbery-report"});eq(stored.phase,"armed")
-        events["p4sc4l:dispatch:v4:started"](nil,{token=token,kind="unverified"});eq(stored.phase,"armed")
-        events["p4sc4l:dispatch:v4:started"](nil,{token=token,kind="robbery-report"})
+        events["p4sc4l:dispatch:v5:ready"](nil,true)
+        events["p4sc4l:dispatch:v5:started"](nil,{token="stale",kind="robbery-report"});eq(stored.phase,"armed")
+        events["p4sc4l:dispatch:v5:started"](nil,{token=token,kind="unverified"});eq(stored.phase,"armed")
+        events["p4sc4l:dispatch:v5:started"](nil,{token=token,kind="robbery-report"})
         eq(stored.phase,"effect");eq(stored.nativeWindow,true)
         poll();assert(table.concat(drawn," "):find("ALARM IN",1,true))
         local before=stored.remaining;frame();assert(calls.hud>0)
         real=real+1000;timer();eq(stored.remaining,before-1)
-        events["p4sc4l:dispatch:v4:started"](nil,{token=token,kind="robbery-report"});eq(stored.remaining,before-1)
+        events["p4sc4l:dispatch:v5:started"](nil,{token=token,kind="robbery-report"});eq(stored.remaining,before-1)
         for i=1,301 do real=real+1000;poll();timer() end
         eq(stored.phase,"cooldown")
         local found=false;for _,e in ipairs(emitted) do if e[2]==token.."|D" then found=true end end;assert(found)
-    elseif scenario=="incident" or scenario=="directSight" then
-        events["p4sc4l:dispatch:v4:incident-ready"](nil,true);poll()
+    elseif scenario=="incident" or scenario=="directSight" or scenario=="preStars" or scenario=="invalid" then
+        events["p4sc4l:dispatch:v5:incident-ready"](nil,true);poll()
         -- A directly witnessed incident must be left alone.
         wanted=3;seen=true;poll();eq(stored.phase,"armed");eq(#writes,0)
-        wanted=0;poll();wanted=3;seen=false;poll();eq(stored.phase,"effect");eq(writes[1],false)
+        wanted=0;poll();seen=false
+        if scenario=="preStars" then preStars=true;witness=true else wanted=3 end
+        poll();eq(stored.phase,"effect");eq(writes[1],false)
+        if scenario=="preStars" then wanted=3;preStars=false end
         poll();frame();assert(calls.hud>0)
         local before=stored.remaining;mapOpen=true;poll();frame();local hidden=calls.hud;frame();eq(calls.hud,hidden)
         real=real+1000;timer();eq(stored.remaining,before)
@@ -161,16 +168,18 @@ local function phoneTest(custom,hasLogo,scenario)
         mapOpen=false;inventoryOpen=true;poll();real=real+1000;timer();eq(#writes,1);eq(stored.remaining,before)
         inventoryOpen=false;poll()
         local token
-        for _,e in ipairs(emitted) do if e[1]=="p4sc4l:dispatch:v4:control" then token=e[2]:match("^([^|]+)|A|") or token end end
+        for _,e in ipairs(emitted) do if e[1]=="p4sc4l:dispatch:v5:control" then token=e[2]:match("^([^|]+)|A|") or token end end
         assert(token)
         local beforeAlarm=stored.remaining
-        events["p4sc4l:dispatch:v4:started"](nil,{token=token,kind="robbery-report"})
+        events["p4sc4l:dispatch:v5:started"](nil,{token=token,kind="robbery-report"})
         eq(stored.remaining,beforeAlarm);eq(stored.source,"incident")
         if scenario=="directSight" then
             seen=true;poll();eq(stored.phase,"cooldown");eq(writes[#writes],true)
+        elseif scenario=="invalid" then
+            valid=false;poll();eq(stored.phase,"cooldown");eq(#writes,1)
         end
         for i=1,301 do real=real+1000;poll();timer() end
-        eq(stored.phase,"cooldown");eq(writes[#writes],true)
+        eq(stored.phase,"cooldown");if scenario~="invalid" then eq(writes[#writes],true) end
     else
         open(); assert(not table.concat(drawn," "):find("Test dispatch",1,true));press("ENTER");eq(stored.phase,"armed")
         phoneOpen=false;frame()
@@ -192,6 +201,24 @@ tests["Idle frames avoid game API calls and failed shows are throttled"]=functio
 tests["Live bridge starts countdown only on valid matching event and releases at expiry"]=function() phoneTest(false,true,"native") end
 tests["Experimental incident dispatch, inventory, shared alarm gate and HUD hiding"]=function() phoneTest(false,true,"incident") end
 tests["Direct sighting ends active window immediately"]=function() phoneTest(false,true,"directSight") end
+tests["Validated incident can activate before stars"]=function() phoneTest(false,true,"preStars") end
+tests["Invalid incident ends timer without stale write"]=function() phoneTest(false,true,"invalid") end
+tests["Experimental BuckMe verifies exact delta and blocks uncertain duplicate"]=function()
+    local Payment=require("payment")
+    local balance,writes=15001,0
+    local game={money=function()return balance end,money_add=function(_,amount)writes=writes+1;balance=balance+amount;return true end,log=function()end}
+    local p=Payment.new(game)
+    local f=new(math.min)
+    f:offer();assert(f:accept(function(amount)return p:charge(amount)end))
+    eq(balance,5001);eq(writes,1);eq(f.s.balance,c.previewBalance);eq(f.s.paymentMode,"real")
+    assert(not f:accept(function(amount)return p:charge(amount)end));eq(writes,1)
+    local x=new(math.min);x:offer()
+    balance=15001;game.money_add=function(_,amount)writes=writes+1;balance=balance+amount;return false end
+    assert(not x:accept(function(amount)return p:charge(amount)end));assert(x.s.paymentPending)
+    local y=new(math.min,x.s);assert(not y:offer());eq(writes,2)
+    local z=new(math.min);z:offer();balance=15001;game.money_add=function()return false end
+    assert(not z:accept(function(amount)return p:charge(amount)end));assert(not z.s.paymentPending);assert(z:offer())
+end
 tests["Countdown mm:ss format and cached layer lifecycle"]=function()
     eq(Countdown.format(300),"05:00");eq(Countdown.format(125.1),"02:06");eq(Countdown.format(59),"00:59");eq(Countdown.format(0),"00:00")
     local begins,frees,draws=0,0,0

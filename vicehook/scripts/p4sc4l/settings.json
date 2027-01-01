@@ -11,5 +11,6 @@
   "nativeAlarmHook": true,
   "showAlarmCountdown": true,
   "maxPreparationRealSeconds": 120,
-  "nativeDispatchIncident": true
+  "nativeDispatchIncident": true,
+  "experimentalBuckMeDebit": false
 }

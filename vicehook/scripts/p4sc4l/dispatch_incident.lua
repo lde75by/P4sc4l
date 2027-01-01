@@ -7,6 +7,8 @@ local WANTED=0xF6740262543ACD06
 local INCIDENT=0xC6083B9EAAA46238
 local SEEN=0x6FD10A05F266475D
 local DISPATCH=0x37C62CA51CFFFBFF
+local VALID=0x2BEDDB95C60D4E45
+local WITNESSES=0xD7790B74961E7E88
 function M.new(vh,service,config,onChange)
     local self={clean=false,held=nil,failed=false,mission=false,last=nil,blocked=nil,logTimes={}}
     local function log(s)
@@ -21,10 +23,15 @@ function M.new(vh,service,config,onChange)
     local function current()
         local ok,ped=call(PLAYER);if not ok or not ped then return end
         local ok2,stars=call(WANTED,ped);if not ok2 or type(stars)~="number" then return end
-        if stars<=0 then return -1,stars end
+        -- A valid incident can exist before its stars are visible. Never
+        -- treat an unvalidated or stale ID as a new player incident.
         local ok3,id=call(INCIDENT,ped,0,false)
         if not ok3 or type(id)~="number" or id%1~=0 then return end
-        return id,stars
+        if id<=0 then return -1,stars,ped end
+        local validOk,valid=call(VALID,id,false)
+        if not validOk or type(valid)~="boolean" then return end
+        if not valid then return -1,stars,ped end
+        return id,stars,ped
     end
     function self:restore(reason)
         if not self.held then return true end
@@ -33,14 +40,14 @@ function M.new(vh,service,config,onChange)
         -- still owns the same active incident. Ended incidents need no restore.
         local now,stars=current()
         if now==nil then log("restore pending: current incident unreadable");return false end
-        if now==id and stars>0 then
+        if now==id then
             if not call(DISPATCH,id,true) then return false end
             log("dispatch restore requested for incident "..id.." ("..reason..")")
         else log("incident ended/changed; no stale write ("..reason..")") end
         self.held=nil;return true
     end
     local function finish(reason)
-        if service.s.phase=="effect" and (service.s.source=="incident" or self.held) then
+        if service.s.phase=="effect" and (service.s.nativeWindow or self.held) then
             service:advance(0,service.s.remaining)
             log("dispatch window ended: "..reason)
             onChange("finished")
@@ -75,14 +82,27 @@ function M.new(vh,service,config,onChange)
             self.pendingRestore=nil
         end
         if config.nativeDispatchIncident~=true or self.mission or self.failed or (phase~="armed" and phase~="effect") then
-            finish("inactive or unavailable")
+            if self.held or self.mission or self.failed then finish("inactive or unavailable") end
             self:restore("inactive");self.clean=false;self.last=nil;return
         end
-        local id,stars=current()
-        if id==nil then return end
+        local id,stars,ped=current()
+        if id==nil then
+            if self.held then finish("incident unreadable");self.pendingRestore="incident unreadable" end
+            return
+        end
+        -- A civilian witness is a remote-report signal, not a police sighting.
+        -- Sample only on transitions / at most once per second; diagnostic only.
+        local tick=vh.ticks()
+        if id>0 and (id~=self.last or not self.witnessTick or tick-self.witnessTick>=1000) then
+            self.witnessTick=tick
+            local ok,witness=pcall(vh.native,WITNESSES,ped)
+            if ok and type(witness)=="boolean" and witness~=self.lastWitness then
+                log("civilian witnesses active="..tostring(witness));self.lastWitness=witness
+            end
+        end
         if id~=self.last then log("wanted="..stars.." incident="..id);self.last=id end
         if self.held and self.held~=id then finish("incident changed");self:restore("incident changed");self.clean=false;return end
-        if stars==0 then self.clean=true;self.blocked=nil;return end
+        if id<0 and stars==0 then self.clean=true;self.blocked=nil;self.lastWitness=nil;return end
         if id<0 or (not self.clean and not self.held) or self.blocked==id then return end
         local ok,seen=call(SEEN,id,false)
         if not ok or type(seen)~="boolean" then

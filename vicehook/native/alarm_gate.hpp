@@ -5,7 +5,7 @@
 #include <string>
 
 namespace p4 {
-struct Call { uint64_t location{}, actorA{}, actorB{}; };
+struct Call { uint64_t location{}, actorA{}, actorB{}, ownerA{}, ownerB{}; };
 struct Batch { std::array<Call,32> calls{}; size_t count{}; std::string token; };
 
 // All access is serialized by the adapter. No game calls, allocation, or waits
@@ -19,9 +19,13 @@ public:
         if (armed || active) return false;
         token=id; duration=sec; armed=true; spent=false; return true;
     }
-    bool hold(Call call, uint64_t playerA, uint64_t playerB) noexcept {
-        if ((!armed && !active) || !(playerA || playerB) ||
-            call.actorA!=playerA || call.actorB!=playerB) return false;
+    bool hold(Call call, uint64_t playerA, uint64_t playerB, uint32_t playerSite=0) noexcept {
+        if ((!armed && !active) || !(playerA || playerB) || !(call.actorA||call.actorB)) return false;
+        const bool sameActor=call.actorA==playerA && call.actorB==playerB;
+        // An NPC can trigger a robbery alarm. Only accept that actor when a
+        // fresh native sample identifies the exact same site as the player.
+        if (!sameActor && (!playerSite || playerSite!=static_cast<uint32_t>(call.location))) return false;
+        call.ownerA=playerA;call.ownerB=playerB;
         const auto key=static_cast<uint32_t>(call.location);
         // A nonzero location identifies an observed in-game robbery report.
         // No bank or branch restriction; this is not a universal dispatch hook.

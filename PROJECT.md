@@ -1,7 +1,7 @@
 # P4sc4l — project status
 
 **Last updated:** 2027-01-01  
-**Gameplay version:** v0.8.2 (shared incident dispatch and robbery alarm ASI)  
+**Gameplay version:** v0.8.3 (site-aware alarm and validated dispatch ASI)  
 **Target:** Windows offline GTA VI story mode, VODKA Continued / ViceHook 0.38.1.
 
 ## 1. Approved design
@@ -25,6 +25,16 @@
 - One shared alarm/incident token remains armed for the full paid window, even if the wanted incident starts first. v4 protocol requires matching Lua and ASI. Native logs report observed calls, held calls, argument count and actor mismatch; no speculative alarm muting or blanket police suppression.
 - Startup observer, app registration, badge and title work split; title is built only when the phone opens, idle frames remain free of phone polling. Long synchronous ViceHook native initialization may still exceed 5 ms.
 - 12/12 Lua mock groups and portable C++ gate test pass. Actual alarm suppression, dispatch timing and runtime performance pending user retest. No real debit or archive changes.
+
+### v0.8.3
+
+- Research comparison with [Bank Heist Mod by SIEMIPIER](https://github.com/SIEMIPIER/Bank-Heist-Mod) and ViceHook 0.38.1 NativeDB independently confirmed the same native handler and alternate read-only diagnostic routes. This is an independent implementation; no third-party mod code or assets are included.
+- Native alarm filter accepts player-attributed calls or NPC-attributed calls at an exact fresh player robbery-site match. Calls without valid context pass through. Replay validates the original actor, owner and NPC site; already-active alarms are not replayed.
+- Build- and native-ID-validated handler fast path, with existing alarm resolver fallback. The two optional observer hooks only count/read calls; they do not prevent state or ped-reaction changes.
+- Read-only alarm-state probe logs TRUE/FALSE/unknown. This verifies the tested native state, not the actual audio. A separate engine path may still sound a siren. Incident validity, pre-star detection and civilian witness logging are added; no wanted suppression or incident deletion.
+- One Lua countdown controls normal release, independent native heartbeat/ack loss still fails open. Phone initialization waits for valid gameplay; ASI yields longer when idle, batches logs, and samples sites only while armed/active.
+- Experimental real BuckMe via documented ViceHook API is off by default. Strict read/debit/readback, no auto retry or cash fallback, persisted pending intent blocks uncertain duplicate payments; the engine's multi-stack limitation remains.
+- 15 Lua mock groups and portable C++ gate test passed locally. In-game alarm suppression, pre-star incident validity, real payment and frame times require validation. No job network or ATM module added.
 
 ## 3. Proposed expansion: fictional ATM skimmer gameplay
 

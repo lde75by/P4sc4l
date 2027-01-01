@@ -17,6 +17,7 @@ function M.validate(c)
     assert(whole(c.cooldownGameMinutes) and c.cooldownGameMinutes>=300,"Minimum cooldown: 300")
     assert(whole(c.previewBalance) and c.previewBalance>=0,"Invalid preview balance")
     assert(c.unlockMode=="Immediate" or c.unlockMode=="Mission","Invalid unlock mode")
+    assert(c.experimentalBuckMeDebit==nil or type(c.experimentalBuckMeDebit)=="boolean","Invalid payment setting")
     assert(type(c.dialogueLanguage)=="string" and c.dialogueLanguage:match("^[%w%-]+$"),"Invalid language")
 
 end
@@ -55,14 +56,26 @@ function M.new(c,saved,persist,rng)
     if migrated then self:save() end
     function self:offer()
         self.quote=nil
-        if self.s.phase~="available" then return nil,"busy" end
+        if self.s.phase~="available" or self.s.paymentPending then return nil,"busy" end
         self.quote={fee=c.fee}
         return self.quote
     end
-    function self:accept()
+    function self:accept(charge)
         local q=self.quote;self.quote=nil
-        if not q or self.s.phase~="available" or self.s.balance<q.fee then return false end
-        self.s={phase="preparing",balance=self.s.balance-q.fee,scope="dispatch",
+        if not q or self.s.phase~="available" or self.s.paymentPending then return false end
+        if not charge and self.s.balance<q.fee then return false end
+        if charge then
+            -- Persist intent before touching game funds. Never retry an
+            -- uncertain debit after a reload; operator reconciliation needed.
+            self.s.paymentPending=true;self:save()
+            local called,ok,reason,uncertain=pcall(charge,q.fee)
+            if not called or not ok then
+                if called and not uncertain then self.s.paymentPending=nil;self:save() end
+                return false,called and reason or "Payment uncertain. Check your balance."
+            end
+        end
+        self.s={phase="preparing",balance=self.s.balance-(charge and 0 or q.fee),scope="dispatch",
+            paymentMode=charge and "real" or "preview",
             remaining=rng(c.minPreparationRealSeconds,c.maxPreparationRealSeconds),
             delay=rng(c.minDelayRealSeconds,c.maxDelayRealSeconds),
             preparationClock="gameplay-seconds"}

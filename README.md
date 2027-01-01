@@ -1,8 +1,8 @@
 # P4sc4l
 
-## ViceHook v0.8.2 — experimental police dispatch and bank alarm
+## ViceHook v0.8.3 — site-aware alarm and dispatch
 
-[Install the release](vicehook/README.md). v0.8.1 delayed police response in a user test, but dispatch was restored early during an inventory interaction and the audible bank alarm still sounded. v0.8.2 preserves incident holds through transient UI, ends the countdown on early release, and keeps the robbery alarm hook armed throughout the same shared window. Startup phone work is split and title rendering is deferred until the phone is open. The bank alarm path, actual dispatch timing and performance need in-game verification. Stars and existing officers are not removed. Payment remains simulated. See [native details](vicehook/native/README.md).
+[Install the release](vicehook/README.md). The native alarm gate now accepts NPC-triggered alarms only at the player's freshly sampled robbery site, verifies native alarm state, and monitors other robbery events without altering them. Valid player incidents can be detected before wanted stars, if the game exposes them early. A single Lua gameplay timer controls release; direct police sightings remain unaffected by the service. No global police or wanted-level changes. Real BuckMe is experimental, opt-in and off by default. Windows/story-mode in-game verification is still pending. See [native details](vicehook/native/README.md).
 
 ## Original C# v0.1.0 prototype (historical rules)
 

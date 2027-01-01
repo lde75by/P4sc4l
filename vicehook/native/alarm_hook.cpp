@@ -14,6 +14,10 @@
 namespace {
 constexpr uint64_t kAlarm=0x458EBEB961382E0Aull, kPlayer=0x6471F11FF69D8A77ull;
 constexpr uint32_t kBuild=1794606036;
+constexpr uint64_t kSite=0x916768C5DC5526ADull,kActive=0xBB37C9E0E033A2A5ull,kExists=0xD1F0E9882BD42914ull;
+constexpr uint64_t kSiteState=0x4BE4B4294A8DD724ull,kReaction=0x8540D7475BA32A23ull;
+constexpr uint32_t kAlarmRva=0x446A810,kStateRva=0x446A470,kReactionRva=0x446A870;
+constexpr uint32_t kBlocked=1u|2u|4u|8u|16u|32u|64u|128u|256u|2048u|0x80000000u;
 struct NativeContext { uint64_t* args; uint64_t* ret; int32_t argc,retc; };
 using Handler=void(*)(NativeContext*);
 using Callback=void(*)(const char*,const char*,void*);
@@ -38,19 +42,49 @@ API(logLine,void,const char*)
 #define LOAD(name) (name=reinterpret_cast<name##Fn>(GetProcAddress(vh,#name)))
 void log(const char* line){if(logLine)logLine(line);}
 bool available=false,incidentAvailable=false;
-Handler original{};
+Handler original{},originalState{},originalReaction{};
 std::mutex lock;
 p4::Gate gate;
 uint64_t playerA{},playerB{};
+uint32_t playerSite{},trackedSite{};
+ULONGLONG sampleAt{};
+bool siteAvailable=false,alarmStateAvailable=false,entityExistsAvailable=false;
+uint32_t stateCount{},reactionCount{},lastStateSite{},lastReactionSite{},lastStateValue{};
 unsigned idleMs{}, notifyMs{}, windowMs{};
 bool acknowledged=false;
 uint32_t unmatched=0;bool unmatchedActor=false;
-uint32_t observed=0,heldCalls=0;int lastArgc=0;
+uint32_t observed=0,heldCalls=0,siteMatchedCalls=0;int lastArgc=0;
 thread_local bool replaying=false;
 
 // Resolve the native using the documented negative-argc ID block. Algorithm
 // adapted from ViceHook v0.38.1 src/core.cpp (MIT; Ethan Aldrich and contributors).
 template<class T> T readBytes(const uint8_t* p) { T v;std::memcpy(&v,p,sizeof(v));return v; }
+void* resolveKnown(uint32_t rva,uint64_t id,uint8_t (&expected)[16]) {
+    size_t size=0;auto* base=static_cast<uint8_t*>(getGameImage(&size));
+    if(!base||size<4096||rva>size||size-rva<80)return nullptr;
+    IMAGE_DOS_HEADER dos{};IMAGE_NT_HEADERS64 nt{};
+    if(!memRead(base,&dos,sizeof(dos))||dos.e_magic!=IMAGE_DOS_SIGNATURE||dos.e_lfanew<0||
+       size_t(dos.e_lfanew)>size-sizeof(nt)||!memRead(base+dos.e_lfanew,&nt,sizeof(nt))||
+       nt.Signature!=IMAGE_NT_SIGNATURE||nt.FileHeader.TimeDateStamp!=kBuild)return nullptr;
+    uint8_t p[80]{};
+    if(!memRead(base+rva,p,sizeof(p)))return nullptr;
+    for(size_t o=0;o+4<=sizeof(p);++o){
+        if(std::memcmp(p+o,"\x83\x79\x10\x00",4)!=0)continue;
+        int64_t dest=-1;
+        for(size_t j=o+4;j<o+16&&j+6<=sizeof(p);++j){
+            if(p[j]==0x78){dest=int64_t(rva+j+2)+readBytes<int8_t>(p+j+1);break;}
+            if(p[j]==0x0F&&p[j+1]==0x88){dest=int64_t(rva+j+6)+readBytes<int32_t>(p+j+2);break;}
+        }
+        uint8_t cold[24]{};
+        if(dest<0||uint64_t(dest)+sizeof(cold)>size||!memRead(base+dest,cold,sizeof(cold)))return nullptr;
+        for(size_t j=0;j<14;++j)if((cold[j]==0x48||cold[j]==0x49)&&cold[j+1]>=0xB8&&cold[j+1]<=0xBF){
+            if(readBytes<uint64_t>(cold+j+2)==id){std::memcpy(expected,p,sizeof(expected));return base+rva;}
+            break;
+        }
+        return nullptr;
+    }
+    return nullptr;
+}
 void* resolveAlarm(uint8_t (&expected)[16]) {
     size_t size=0; auto* base=static_cast<uint8_t*>(getGameImage(&size));
     if(!base || size<4096) return nullptr;
@@ -118,7 +152,11 @@ void detour(NativeContext* c) {
         if(guard.owns_lock() && (gate.armed||gate.active)){
             ++observed;lastArgc=c->argc;
             if(c->argc==3 && c->args){
-                if(gate.hold({c->args[0],c->args[1],c->args[2]},playerA,playerB)){++heldCalls;return;}
+                const bool sameActor=c->args[1]==playerA&&c->args[2]==playerB;
+                const auto age=GetTickCount64()-sampleAt;
+                if(age<=350&&gate.hold({c->args[0],c->args[1],c->args[2]},playerA,playerB,playerSite)){
+                    ++heldCalls;if(!sameActor)++siteMatchedCalls;trackedSite=static_cast<uint32_t>(c->args[0]);return;
+                }
                 unmatched=static_cast<uint32_t>(c->args[0]);
                 unmatchedActor=(playerA||playerB)&&c->args[1]==playerA&&c->args[2]==playerB;
             }
@@ -126,10 +164,38 @@ void detour(NativeContext* c) {
     }
     original(c);
 }
+// Observers never alter native arguments or results; the worker thread only
+// captures bounded counters and the latest call. Logging stays on the fiber.
+void observe(NativeContext* c,bool reaction){
+    std::unique_lock<std::mutex> g(lock,std::try_to_lock);
+    if(!g.owns_lock()||(!gate.armed&&!gate.active)||!c||!c->args||c->argc<1)return;
+    const auto site=static_cast<uint32_t>(c->args[0]);
+    if(reaction){++reactionCount;lastReactionSite=site;}
+    else{++stateCount;lastStateSite=site;lastStateValue=c->argc>1?static_cast<uint32_t>(c->args[1]):0;}
+}
+void detourState(NativeContext* c){observe(c,false);originalState(c);}
+void detourReaction(NativeContext* c){observe(c,true);originalReaction(c);}
+uint32_t siteOf(uint64_t a,uint64_t b){
+    if(!siteAvailable||!(a||b))return 0;
+    nativeInit(kSite);nativePush64(a);nativePush64(b);nativePush64(1);
+    auto* r=nativeCall();return r?static_cast<uint32_t>(r[0]):0;
+}
+bool entityExists(uint64_t a,uint64_t b){
+    if(!entityExistsAvailable||!(a||b))return false;
+    nativeInit(kExists);nativePush64(a);nativePush64(b);auto* r=nativeCall();return r&&r[0]==1;
+}
+int alarmActive(uint32_t site){
+    if(!alarmStateAvailable||!site)return -1;
+    nativeInit(kActive);nativePush64(site);auto* r=nativeCall();
+    return r&&r[0]<=1?static_cast<int>(r[0]):-1;
+}
 void refreshPlayer(){
-    nativeInit(kPlayer); auto* r=nativeCall();
-    uint64_t a=r?r[0]:0,b=r?r[1]:0;
-    std::lock_guard<std::mutex> g(lock);playerA=a;playerB=b;
+    if(gameState&&(gameState(nullptr)&kBlocked)){
+        std::lock_guard<std::mutex> g(lock);playerA=playerB=0;playerSite=0;sampleAt=0;return;
+    }
+    nativeInit(kPlayer);auto* r=nativeCall();uint64_t a=r?r[0]:0,b=r?r[1]:0;
+    const auto site=siteOf(a,b);
+    std::lock_guard<std::mutex> g(lock);playerA=a;playerB=b;playerSite=site;sampleAt=GetTickCount64();
 }
 void release(const char* reason) {
     p4::Batch batch;
@@ -139,13 +205,18 @@ void release(const char* reason) {
     if(batch.count)refreshPlayer();
     for(size_t i=0;i<batch.count;++i){
         auto c=batch.calls[i];
-        if(!(playerA||playerB)||c.actorA!=playerA||c.actorB!=playerB){
-            log("P4sc4lAlarm: deferred call dropped: player entity changed.");continue;
+        const auto site=static_cast<uint32_t>(c.location);
+        // Never synthesize a replacement actor or replay stale handles.
+        const bool ownerSame=(playerA||playerB)&&c.ownerA==playerA&&c.ownerB==playerB;
+        const bool playerActor=c.actorA==playerA&&c.actorB==playerB;
+        if(!ownerSame||(!playerActor&&(!entityExists(c.actorA,c.actorB)||siteOf(c.actorA,c.actorB)!=site))){
+            log("P4sc4lAlarm: replay skipped: actor/site no longer valid.");continue;
         }
+        if(alarmActive(site)==1){log("P4sc4lAlarm: replay skipped: alarm already active.");continue;}
         replaying=true;nativeInit(kAlarm);nativePush64(c.location);nativePush64(c.actorA);nativePush64(c.actorB);nativeCall();replaying=false;
     }
     char msg[256];std::snprintf(msg,sizeof(msg),"{\"token\":\"%s\",\"reason\":\"%s\"}",batch.token.c_str(),reason);
-    eventEmit("p4sc4l:dispatch:v4:finished",msg);
+    eventEmit("p4sc4l:dispatch:v5:finished",msg);
     if(batch.count)log("P4sc4lAlarm: deferred game alarm replay attempted.");
 }
 bool number(const std::string& s,unsigned& value,int base=10){
@@ -175,14 +246,14 @@ void control(const char*,const char* json,void*) {
     bool first=false,ok=false;
     {std::lock_guard<std::mutex> g(lock);first=!gate.armed&&!gate.active;ok=gate.arm(f[0],seconds);if(ok)idleMs=0;}
     if(ok){
-        if(first){refreshPlayer();log("P4sc4lAlarm: robbery gate armed by Lua.");}
+        if(first){{std::lock_guard<std::mutex> g(lock);trackedSite=0;sampleAt=0;}refreshPlayer();log("P4sc4lAlarm: robbery gate armed by Lua.");}
         char msg[128];std::snprintf(msg,sizeof(msg),"{\"token\":\"%s\"}",f[0].c_str());
-        eventEmit("p4sc4l:dispatch:v4:armed",msg);
+        eventEmit("p4sc4l:dispatch:v5:armed",msg);
     }
 }
 void hello(const char*,const char*,void*){
-    eventEmit("p4sc4l:dispatch:v4:ready",available?"true":"false");
-    eventEmit("p4sc4l:dispatch:v4:incident-ready",incidentAvailable?"true":"false");
+    eventEmit("p4sc4l:dispatch:v5:ready",available?"true":"false");
+    eventEmit("p4sc4l:dispatch:v5:incident-ready",incidentAvailable?"true":"false");
 }
 void reset(const char*,const char*,void*){if(available)release("session-change");}
 
@@ -191,49 +262,72 @@ void scriptMain(){
        !LOAD(nativeInit)||!LOAD(nativePush64)||!LOAD(nativeCall)||!LOAD(nativeExists)||!LOAD(eventSubscribe)||
        !LOAD(eventEmit)||!LOAD(logLine))return;
     LOAD(gameState); // optional documented pause/loading state
-    incidentAvailable=getGameVersion()==kBuild&&nativeExists(kPlayer)&&nativeExists(0xF6740262543ACD06ull)&&
+    siteAvailable=nativeExists(kSite)!=FALSE;
+    alarmStateAvailable=nativeExists(kActive)!=FALSE;
+    entityExistsAvailable=nativeExists(kExists)!=FALSE;
+    incidentAvailable=getGameVersion()==kBuild&&nativeExists(kPlayer)&&nativeExists(0x2BEDDB95C60D4E45ull)&&nativeExists(0xF6740262543ACD06ull)&&
         nativeExists(0xC6083B9EAAA46238ull)&&nativeExists(0x6FD10A05F266475Dull)&&nativeExists(0x37C62CA51CFFFBFFull);
     log(incidentAvailable?"P4sc4lAlarm: incident dispatch natives present (behavior unverified).":"P4sc4lAlarm: incident dispatch natives unavailable.");
     if(getGameVersion()==kBuild&&nativeExists(kAlarm)&&nativeExists(kPlayer)){
         try {
-            uint8_t expected[16]{};void* target=resolveAlarm(expected);
+            uint8_t expected[16]{};void* target=resolveKnown(kAlarmRva,kAlarm,expected);
+            if(target)log("P4sc4lAlarm: build-verified known alarm handler; full scan skipped.");
+            else target=resolveAlarm(expected);
             if(target)
                 available=hookInstall(self,target,reinterpret_cast<void*>(detour),reinterpret_cast<void**>(&original),expected,sizeof(expected))>0;
         }catch(...){available=false;}
     }
     log(available?"P4sc4lAlarm: experimental citywide robbery alarm detour installed; general dispatch unverified.":"P4sc4lAlarm: unsupported/conflicting native hook; standard alarms unchanged.");
-    const int sub=eventSubscribe(self,"p4sc4l:dispatch:v4:control",control,nullptr);
-    const int hi=eventSubscribe(self,"p4sc4l:dispatch:v4:hello",hello,nullptr);
-    log(sub>0&&hi>0?"P4sc4lAlarm: v4 event subscriptions ready.":"P4sc4lAlarm: event subscription failed.");
+    if(available){
+        auto watch=[&](uint32_t rva,uint64_t id,Handler handler,Handler& orig,const char* name){
+            uint8_t expected[16]{};void* target=resolveKnown(rva,id,expected);
+            const bool ok=target&&hookInstall(self,target,reinterpret_cast<void*>(handler),reinterpret_cast<void**>(&orig),expected,sizeof(expected))>0;
+            char msg[128];std::snprintf(msg,sizeof(msg),"P4sc4lAlarm: read-only observer %s: %s",name,ok?"installed":"unavailable");log(msg);
+        };
+        watch(kStateRva,kSiteState,detourState,originalState,"site-state");
+        watch(kReactionRva,kReaction,detourReaction,originalReaction,"ped-reaction");
+    }
+    const int sub=eventSubscribe(self,"p4sc4l:dispatch:v5:control",control,nullptr);
+    const int hi=eventSubscribe(self,"p4sc4l:dispatch:v5:hello",hello,nullptr);
+    log(sub>0&&hi>0?"P4sc4lAlarm: v5 event subscriptions ready.":"P4sc4lAlarm: event subscription failed.");
     if(sub<=0||hi<=0){available=false;incidentAvailable=false;}
     eventSubscribe(self,"mods_reloading",reset,nullptr);
     eventSubscribe(self,"player_died",reset,nullptr);
     eventSubscribe(self,"player_spawned",reset,nullptr);
     hello(nullptr,nullptr,nullptr);
-    ULONGLONG last=GetTickCount64();unsigned playerMs=0;uint32_t lastUnmatched=0;bool lastActor=false;uint32_t lastObserved=0,lastHeld=0;
+    ULONGLONG last=GetTickCount64();unsigned playerMs=0;uint32_t lastUnmatched=0;bool lastActor=false;uint32_t lastObserved=0,lastHeld=0,lastStates=0,lastReactions=0,lastSite=0;int lastAlarm=-2;unsigned diagMs=0;
     for(;;){
         const auto now=GetTickCount64();unsigned dt=static_cast<unsigned>(std::min<ULONGLONG>(now-last,100));last=now;
+        bool engaged=false;
         if(available){
-            bool engaged;{std::lock_guard<std::mutex> g(lock);engaged=gate.armed||gate.active;}
+            {std::lock_guard<std::mutex> g(lock);engaged=gate.armed||gate.active;}
             if(engaged){
                 playerMs+=dt;
-                if(playerMs>=250){refreshPlayer();playerMs=0;}
-                bool expired=false;char msg[160]{},pass[160]{},stats[160]{};
-                const uint32_t blocked=1u|2u|4u|8u|16u|32u|64u|128u|256u|2048u|0x80000000u;
-                const bool playing=!gameState||!(gameState(nullptr)&blocked);
+                if(playerMs>=100){refreshPlayer();playerMs=0;}
+                bool expired=false;char msg[160]{},pass[160]{},stats[200]{},watch[200]{};
+                const bool playing=!gameState||!(gameState(nullptr)&kBlocked);
+                uint32_t probeSite=0;diagMs+=dt;
                 {std::lock_guard<std::mutex> g(lock);
-                    if(unmatched&&(unmatched!=lastUnmatched||unmatchedActor!=lastActor)){
+                    if(diagMs>=500&&unmatched&&(unmatched!=lastUnmatched||unmatchedActor!=lastActor)){
                         std::snprintf(pass,sizeof(pass),"P4sc4lAlarm: passed normal alarm at %08X; player actor match=%s.",unmatched,unmatchedActor?"yes":"no");
                         lastUnmatched=unmatched;lastActor=unmatchedActor;
                     }
-                    if(observed!=lastObserved||heldCalls!=lastHeld){
-                        std::snprintf(stats,sizeof(stats),"P4sc4lAlarm: alarm calls observed=%u held=%u last argc=%d.",observed,heldCalls,lastArgc);
+                    if(diagMs>=500&&(observed!=lastObserved||heldCalls!=lastHeld)){
+                        std::snprintf(stats,sizeof(stats),"P4sc4lAlarm: alarm calls observed=%u held=%u site-matched=%u last argc=%d.",observed,heldCalls,siteMatchedCalls,lastArgc);
                         lastObserved=observed;lastHeld=heldCalls;
+                    }
+                    if(diagMs>=500){
+                        if(stateCount!=lastStates||reactionCount!=lastReactions){
+                            std::snprintf(watch,sizeof(watch),"P4sc4lAlarm: observer state calls=%u site=%08X value=%u; reaction calls=%u site=%08X.",stateCount,lastStateSite,lastStateValue,reactionCount,lastReactionSite);
+                            lastStates=stateCount;lastReactions=reactionCount;
+                        }
+                        probeSite=trackedSite?trackedSite:playerSite;diagMs=0;
                     }
                     if(playing)idleMs+=dt;notifyMs+=dt;
                     if(gate.active){if(playing)windowMs+=dt;}else windowMs=0;
-                    expired=idleMs>5000||(gate.active&&(!acknowledged&&windowMs>5000))||
-                        (gate.active&&windowMs>=gate.duration*1000u);
+                    // Lua owns the shared gameplay countdown. Native time is
+                    // only a watchdog, not a second competing expiration clock.
+                    expired=idleMs>5000||(gate.active&&(!acknowledged&&windowMs>5000));
                     if(gate.active&&!acknowledged&&(notifyMs>=500||notifyMs==dt)){
                         std::snprintf(msg,sizeof(msg),"{\"token\":\"%s\",\"kind\":\"robbery-report\",\"hash\":\"%08X\"}",gate.token.c_str(),gate.first);
                         notifyMs=0;
@@ -241,11 +335,19 @@ void scriptMain(){
                 }
                 if(pass[0])log(pass);
                 if(stats[0])log(stats);
-                if(expired)release("window-expired-or-heartbeat-lost");
-                else if(msg[0]){log("P4sc4lAlarm: queued robbery event; notifying Lua.");eventEmit("p4sc4l:dispatch:v4:started",msg);}
-            }else{playerMs=250;notifyMs=0;}
+                if(watch[0])log(watch);
+                if(probeSite&&playing){
+                    const int active=alarmActive(probeSite);
+                    if(probeSite!=lastSite||active!=lastAlarm){
+                        char line[128];std::snprintf(line,sizeof(line),"P4sc4lAlarm: site %08X alarm active=%s",probeSite,active==1?"true":active==0?"false":"unknown");
+                        log(line);lastSite=probeSite;lastAlarm=active;
+                    }
+                }
+                if(expired)release("heartbeat-or-ack-lost");
+                else if(msg[0]){log("P4sc4lAlarm: queued robbery event; notifying Lua.");eventEmit("p4sc4l:dispatch:v5:started",msg);}
+            }else{playerMs=100;notifyMs=0;lastSite=0;lastAlarm=-2;}
         }
-        scriptWait(0);
+        scriptWait(engaged?0:100);
     }
 }
 }
