@@ -39,27 +39,58 @@ function M.new(vh,service,config,onChange)
         else log("incident ended/changed; no stale write ("..reason..")") end
         self.held=nil;return true
     end
+    local function finish(reason)
+        if service.s.phase=="effect" and (service.s.source=="incident" or self.held) then
+            service:advance(0,service.s.remaining)
+            log("dispatch window ended: "..reason)
+            onChange("finished")
+        end
+    end
+    local function unavailable(state)
+        if not state then return "missing state" end
+        local flags={}
+        for _,k in ipairs({"loading","faded_out","fading","switching","dead","cutscene","not_ready","paused","pause_menu","map","menu"}) do
+            if state[k] then flags[#flags+1]=k end
+        end
+        return #flags>0 and table.concat(flags,",") or nil
+    end
     function self:reset(reason)
-        self:restore(reason);self.clean=false;self.last=nil;self.blocked=nil
+        finish(reason)
+        self.pendingRestore=reason;self.clean=false;self.last=nil;self.blocked=nil
     end
     function self:poll(state)
         local phase=service.s.phase
-        if config.nativeDispatchIncident~=true or self.mission or self.failed or (phase~="armed" and phase~="effect") then
-            self:restore("inactive");self.clean=false;self.last=nil;return
+        local blocked=unavailable(state)
+        if blocked then
+            if blocked~=self.lastBlocked then
+                log("state suspended: "..blocked.."; held="..tostring(self.held))
+                self.lastBlocked=blocked
+            end
+            if state and (state.dead or state.switching) then self:reset(blocked) end
+            return -- inventory/menu/fade are not evidence of dispatch restoration
         end
-        if not state or state.loading or state.faded_out or state.fading or state.switching or state.dead or state.cutscene or state.not_ready or state.paused or state.pause_menu or state.map then
-            self:restore("not in gameplay");self.clean=false;return
+        if self.lastBlocked then log("state resumed: "..self.lastBlocked);self.lastBlocked=nil end
+        if self.pendingRestore then
+            if not self:restore(self.pendingRestore) then return end
+            self.pendingRestore=nil
+        end
+        if config.nativeDispatchIncident~=true or self.mission or self.failed or (phase~="armed" and phase~="effect") then
+            finish("inactive or unavailable")
+            self:restore("inactive");self.clean=false;self.last=nil;return
         end
         local id,stars=current()
         if id==nil then return end
         if id~=self.last then log("wanted="..stars.." incident="..id);self.last=id end
-        if self.held and self.held~=id then self:restore("incident changed") end
+        if self.held and self.held~=id then finish("incident changed");self:restore("incident changed");self.clean=false;return end
         if stars==0 then self.clean=true;self.blocked=nil;return end
         if id<0 or (not self.clean and not self.held) or self.blocked==id then return end
         local ok,seen=call(SEEN,id,false)
-        if not ok or type(seen)~="boolean" then return end
+        if not ok or type(seen)~="boolean" then
+            if self.held then finish("sighting state unavailable");self:restore("sighting state unavailable") end
+            return
+        end
         if seen then
-            self:restore("direct police sighting");self.blocked=id;self.clean=false
+            finish("direct police sighting");self:restore("direct police sighting");self.blocked=id;self.clean=false
             log("direct sighting; dispatch untouched for incident "..id);return
         end
         if self.held then return end

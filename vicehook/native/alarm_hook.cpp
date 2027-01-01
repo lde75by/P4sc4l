@@ -45,6 +45,7 @@ uint64_t playerA{},playerB{};
 unsigned idleMs{}, notifyMs{}, windowMs{};
 bool acknowledged=false;
 uint32_t unmatched=0;bool unmatchedActor=false;
+uint32_t observed=0,heldCalls=0;int lastArgc=0;
 thread_local bool replaying=false;
 
 // Resolve the native using the documented negative-argc ID block. Algorithm
@@ -112,11 +113,12 @@ void* resolveAlarm(uint8_t (&expected)[16]) {
 
 void detour(NativeContext* c) {
     // No calls to the native API, waits, or allocations on game worker threads.
-    if(!replaying && c && c->argc==3 && c->args) {
+    if(!replaying && c) {
         std::unique_lock<std::mutex> guard(lock,std::try_to_lock);
-        if(guard.owns_lock()){
-            if(gate.hold({c->args[0],c->args[1],c->args[2]},playerA,playerB))return;
-            if(gate.armed||gate.active){
+        if(guard.owns_lock() && (gate.armed||gate.active)){
+            ++observed;lastArgc=c->argc;
+            if(c->argc==3 && c->args){
+                if(gate.hold({c->args[0],c->args[1],c->args[2]},playerA,playerB)){++heldCalls;return;}
                 unmatched=static_cast<uint32_t>(c->args[0]);
                 unmatchedActor=(playerA||playerB)&&c->args[1]==playerA&&c->args[2]==playerB;
             }
@@ -131,11 +133,10 @@ void refreshPlayer(){
 }
 void release(const char* reason) {
     p4::Batch batch;
-    {std::lock_guard<std::mutex> g(lock);batch=gate.release();acknowledged=false;idleMs=0;windowMs=0;}
-    if(!batch.count)return;
+    {std::lock_guard<std::mutex> g(lock);if(!gate.armed&&!gate.active)return;batch=gate.release();acknowledged=false;idleMs=0;windowMs=0;}
     // Replay through the supported native-call API on the script fiber only.
     // Never replay an entity handle belonging to a now-different protagonist.
-    refreshPlayer();
+    if(batch.count)refreshPlayer();
     for(size_t i=0;i<batch.count;++i){
         auto c=batch.calls[i];
         if(!(playerA||playerB)||c.actorA!=playerA||c.actorB!=playerB){
@@ -144,8 +145,8 @@ void release(const char* reason) {
         replaying=true;nativeInit(kAlarm);nativePush64(c.location);nativePush64(c.actorA);nativePush64(c.actorB);nativeCall();replaying=false;
     }
     char msg[256];std::snprintf(msg,sizeof(msg),"{\"token\":\"%s\",\"reason\":\"%s\"}",batch.token.c_str(),reason);
-    eventEmit("p4sc4l:dispatch:v3:finished",msg);
-    log("P4sc4lAlarm: deferred game alarm replay attempted.");
+    eventEmit("p4sc4l:dispatch:v4:finished",msg);
+    if(batch.count)log("P4sc4lAlarm: deferred game alarm replay attempted.");
 }
 bool number(const std::string& s,unsigned& value,int base=10){
     if(s.empty())return false;
@@ -176,12 +177,12 @@ void control(const char*,const char* json,void*) {
     if(ok){
         if(first){refreshPlayer();log("P4sc4lAlarm: robbery gate armed by Lua.");}
         char msg[128];std::snprintf(msg,sizeof(msg),"{\"token\":\"%s\"}",f[0].c_str());
-        eventEmit("p4sc4l:dispatch:v3:armed",msg);
+        eventEmit("p4sc4l:dispatch:v4:armed",msg);
     }
 }
 void hello(const char*,const char*,void*){
-    eventEmit("p4sc4l:dispatch:v3:ready",available?"true":"false");
-    eventEmit("p4sc4l:dispatch:v3:incident-ready",incidentAvailable?"true":"false");
+    eventEmit("p4sc4l:dispatch:v4:ready",available?"true":"false");
+    eventEmit("p4sc4l:dispatch:v4:incident-ready",incidentAvailable?"true":"false");
 }
 void reset(const char*,const char*,void*){if(available)release("session-change");}
 
@@ -201,15 +202,15 @@ void scriptMain(){
         }catch(...){available=false;}
     }
     log(available?"P4sc4lAlarm: experimental citywide robbery alarm detour installed; general dispatch unverified.":"P4sc4lAlarm: unsupported/conflicting native hook; standard alarms unchanged.");
-    const int sub=eventSubscribe(self,"p4sc4l:dispatch:v3:control",control,nullptr);
-    const int hi=eventSubscribe(self,"p4sc4l:dispatch:v3:hello",hello,nullptr);
-    log(sub>0&&hi>0?"P4sc4lAlarm: v3 event subscriptions ready.":"P4sc4lAlarm: event subscription failed.");
+    const int sub=eventSubscribe(self,"p4sc4l:dispatch:v4:control",control,nullptr);
+    const int hi=eventSubscribe(self,"p4sc4l:dispatch:v4:hello",hello,nullptr);
+    log(sub>0&&hi>0?"P4sc4lAlarm: v4 event subscriptions ready.":"P4sc4lAlarm: event subscription failed.");
     if(sub<=0||hi<=0){available=false;incidentAvailable=false;}
     eventSubscribe(self,"mods_reloading",reset,nullptr);
     eventSubscribe(self,"player_died",reset,nullptr);
     eventSubscribe(self,"player_spawned",reset,nullptr);
     hello(nullptr,nullptr,nullptr);
-    ULONGLONG last=GetTickCount64();unsigned playerMs=0;uint32_t lastUnmatched=0;bool lastActor=false;
+    ULONGLONG last=GetTickCount64();unsigned playerMs=0;uint32_t lastUnmatched=0;bool lastActor=false;uint32_t lastObserved=0,lastHeld=0;
     for(;;){
         const auto now=GetTickCount64();unsigned dt=static_cast<unsigned>(std::min<ULONGLONG>(now-last,100));last=now;
         if(available){
@@ -217,7 +218,7 @@ void scriptMain(){
             if(engaged){
                 playerMs+=dt;
                 if(playerMs>=250){refreshPlayer();playerMs=0;}
-                bool expired=false;char msg[160]{},pass[160]{};
+                bool expired=false;char msg[160]{},pass[160]{},stats[160]{};
                 const uint32_t blocked=1u|2u|4u|8u|16u|32u|64u|128u|256u|2048u|0x80000000u;
                 const bool playing=!gameState||!(gameState(nullptr)&blocked);
                 {std::lock_guard<std::mutex> g(lock);
@@ -225,7 +226,11 @@ void scriptMain(){
                         std::snprintf(pass,sizeof(pass),"P4sc4lAlarm: passed normal alarm at %08X; player actor match=%s.",unmatched,unmatchedActor?"yes":"no");
                         lastUnmatched=unmatched;lastActor=unmatchedActor;
                     }
-                    idleMs+=dt;notifyMs+=dt;
+                    if(observed!=lastObserved||heldCalls!=lastHeld){
+                        std::snprintf(stats,sizeof(stats),"P4sc4lAlarm: alarm calls observed=%u held=%u last argc=%d.",observed,heldCalls,lastArgc);
+                        lastObserved=observed;lastHeld=heldCalls;
+                    }
+                    if(playing)idleMs+=dt;notifyMs+=dt;
                     if(gate.active){if(playing)windowMs+=dt;}else windowMs=0;
                     expired=idleMs>5000||(gate.active&&(!acknowledged&&windowMs>5000))||
                         (gate.active&&windowMs>=gate.duration*1000u);
@@ -235,8 +240,9 @@ void scriptMain(){
                     }
                 }
                 if(pass[0])log(pass);
+                if(stats[0])log(stats);
                 if(expired)release("window-expired-or-heartbeat-lost");
-                else if(msg[0]){log("P4sc4lAlarm: queued robbery event; notifying Lua.");eventEmit("p4sc4l:dispatch:v3:started",msg);}
+                else if(msg[0]){log("P4sc4lAlarm: queued robbery event; notifying Lua.");eventEmit("p4sc4l:dispatch:v4:started",msg);}
             }else{playerMs=250;notifyMs=0;}
         }
         scriptWait(0);

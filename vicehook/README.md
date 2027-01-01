@@ -1,18 +1,22 @@
-# P4sc4l v0.8.1 — Experimental central police dispatch
+# P4sc4l v0.8.2 — Experimental central police dispatch
 
-Offline GTA VI story mode, ViceHook 0.38.1 / VODKA Continued, build 1.0.2.1. Tested v0.8.0 loaded the ASI and installed its detour but did not activate a live window; screenshots showed the simulation. v0.8.1 removes the simulated test button and adds a second experimental native route.
+Offline GTA VI story mode, ViceHook 0.38.1 / VODKA Continued, build 1.0.2.1. Tested v0.8.0 loaded the ASI and installed its detour but did not activate a live window; screenshots showed the simulation. v0.8.1 successfully delayed police in a user test, but restored dispatch early during inventory use and did not stop the audible bank alarm. v0.8.2 addresses both code paths; in-game verification is pending.
 
 ## Install / test on Windows
 
 1. Close the game completely. Back up your game saves and existing mod directory. Use a disposable save in free roam, not a mission. Do not reload during an active window.
-2. Extract the matching release ZIP. Copy `scripts/p4sc4l` into the launcher's `mods/scripts/p4sc4l` folder, replacing the source, config and manifest. Replace `P4sc4lAlarm.asi` beside `ViceHook.dll`. Do not mix v0.8.0 and v0.8.1 files. Preserve the store if desired; to reset testing, rename `store.json` with the game closed.
-3. Launch the game. Check `ViceHook.log` for plugin loaded, v3 subscriptions ready and incident dispatch natives present. In P4sc4l accept the assignment. Wait 60–120 unpaused real gameplay seconds; the phone shows MM:SS. Ready message is requested as a native card outside the phone.
+2. Extract the matching release ZIP. Copy `scripts/p4sc4l` into the launcher's `mods/scripts/p4sc4l` folder, replacing the source, config and manifest. Replace `P4sc4lAlarm.asi` beside `ViceHook.dll`. Do not mix older Lua or ASI files with v0.8.2. Preserve the store if desired; to reset testing, rename `store.json` with the game closed.
+3. Launch the game. Check `ViceHook.log` for plugin loaded, v4 subscriptions ready and incident dispatch natives present. In P4sc4l accept the assignment. Wait 60–120 unpaused real gameplay seconds; the phone shows MM:SS. Ready message is requested as a native card outside the phone.
 4. Allow the mod to arm during free roam with no pre-existing wanted incident. The log should show Lua token arming and native acknowledgement. No test button remains. In an ordinary in-game test incident, observe the HUD, whether new police units arrive and the behavior after expiry. `DISPATCH IN` means the per-incident native setter was invoked; `ALARM IN` means the robbery-hook event arrived. Neither label verifies the actual game outcome.
 5. The incident route may show wanted stars immediately because it acts on an already-created incident, and it cannot recall units already dispatched. Officers who see the player should cause restoration/pass-through. The mod does not clear stars or make police ignore the player. A first dispatch order may precede the event/poll; this is not yet a universal emergency-call hook.
 6. The HUD is rendered only when the sampled game state reports free play. Timers use real elapsed time, excluding observed menu/loading/cutscene/pause intervals. The game may freeze Lua callbacks when paused; actual overlay visibility needs retesting. Cooldown remains five in-game hours.
 7. On expiry the adapter attempts to restore dispatch for the same current incident; see log. If anything is wrong, exit the game, disable both `nativeAlarmHook` and `nativeDispatchIncident` or remove the ASI, and reload the disposable save. Do not use this experimental release on your main save.
 
 ## Gameplay and diagnostics
+
+- Retest a bank incident with the same inventory/clothing interaction. A transient UI should pause/hide the timer without restoring dispatch. If the incident ends or direct sighting forces restoration, the timer should disappear and cooldown begin. Existing officers and earlier dispatch orders are unaffected.
+- Check whether the audible bank alarm stays silent until release. The v0.8.1 bridge disarmed the robbery gate when the incident route started first; v0.8.2 retains the same token until the shared window ends. This fixes a known integration defect, not proof that every audible alarm uses that native. Look for `alarm calls observed=… held=… last argc=…`, `state suspended`, `state resumed`, and `dispatch window ended` in the log.
+- Startup work is split; check whether ViceHook still reports a >5 ms Lua frame, and include the separate `P4sc4l perf:` lines. Native synchronous initialization may still spike.
 
 - One assignment, random shared 120–300 seconds, no repeat extension, no refunds. Old active preview windows enter cooldown on restart; already-paid preparation migrates to the new timer. The fee remains simulated and no real BuckMe is deducted.
 - Log lines begin `P4sc4l bridge:`, `P4sc4l dispatch:`, `P4sc4lAlarm:` and `P4sc4l perf:`. Send the complete latest ViceHook.log, plus whether stars appeared, whether new responding units appeared during the timer, and whether dispatch resumed after it.
@@ -55,6 +59,6 @@ ViceHook 0.38.0 added a restricted checking-account debit through a negative `mo
 
 ## Tests and limitations
 
-11 Lua mock groups and the portable C++ gate test pass locally. Coverage includes timing, migration, no test button, incident state, direct sighting, HUD hiding, bridge events and performance. These are not game-engine tests. Actual dispatch changes, the exact incident argument semantics, restoration and screen-state detection are unverified. Phone registration has been split and timed; the 5 ms warning may persist, as native work cannot be guaranteed to fit the budget.
+12 Lua mock groups and the portable C++ gate test pass locally. Coverage includes timing, migration, no test button, incident state, direct sighting, HUD hiding, bridge events and performance. These are not game-engine tests. The user observed delayed response on v0.8.1; precise timing, audible alarm suppression and the v0.8.2 changes remain unverified. Phone registration, observer, badge and on-demand title creation have been split and timed; the 5 ms warning may persist, as native work cannot be guaranteed to fit the budget.
 
 See [research](../docs/VICEHOOK_RESEARCH.md) and [project status](../PROJECT.md).

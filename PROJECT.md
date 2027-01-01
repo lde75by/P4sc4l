@@ -1,7 +1,7 @@
 # P4sc4l — project status
 
 **Last updated:** 2027-01-01  
-**Gameplay version:** v0.8.1 (experimental incident dispatch and robbery alarm ASI)  
+**Gameplay version:** v0.8.2 (shared incident dispatch and robbery alarm ASI)  
 **Target:** Windows offline GTA VI story mode, VODKA Continued / ViceHook 0.38.1.
 
 ## 1. Approved design
@@ -12,12 +12,19 @@
 - Armed indefinitely until a qualifying dispatch attempt; then one shared random 120–300 gameplay-second window with visible MM:SS countdown. Further reports never extend it. Five-game-hour cooldown on expiry.
 - Shared player state, immediate availability by default, optional future mission unlock. Existing paid preparing/armed previews migrate without another charge; previously active company windows enter cooldown.
 
-## 2. Status / v0.8.0 test findings
+## 2. Status / game test findings
 
 - User log confirmed ASI loaded and detour installed, but no live interception; simulation timer and immediate stars/police observed. Preparation took seven real minutes. 7.5 ms startup Lua warning remained. Countdown appeared over loading screens.
 - v0.8.1: removed manual preview trigger; v3 readiness and arm acknowledgements; new incident-level dispatch adapter with direct-sighting guard and restore attempt; no star-clearing workaround. The adapter can only request a change after an incident exists. Stars and units already dispatched are not removed. Universal emergency-call interception and actual game behavior remain unverified.
 - Preparation now random 60–120 unpaused real seconds, effect 120–300 real seconds, cooldown 5 in-game hours. State-gated HUD and split/timed registration implemented. Actual overlay hiding and performance still need real-game verification.
 - 11/11 Lua mock groups and portable C++ test passed. NativeDB signatures are inferred; use only a disposable free-roam save. Real debit disabled until actual service validation. Home tile deferred by agreement. The previous v0.8.0 and v0.7.0 releases remain available.
+
+### v0.8.2
+- User verified substantial police delay in v0.8.1; police arrived around 30–45 seconds before HUD expiry, audible bank alarm persisted. Log showed restoration at "not in gameplay" during inventory/clothing interaction.
+- Transient menus, fades and map no longer restore dispatch; state changes are logged, and a direct sighting, incident change or confirmed end of the held window stops the countdown. Death/switch/mission terminate the active window; restoration waits for readable gameplay state.
+- One shared alarm/incident token remains armed for the full paid window, even if the wanted incident starts first. v4 protocol requires matching Lua and ASI. Native logs report observed calls, held calls, argument count and actor mismatch; no speculative alarm muting or blanket police suppression.
+- Startup observer, app registration, badge and title work split; title is built only when the phone opens, idle frames remain free of phone polling. Long synchronous ViceHook native initialization may still exceed 5 ms.
+- 12/12 Lua mock groups and portable C++ gate test pass. Actual alarm suppression, dispatch timing and runtime performance pending user retest. No real debit or archive changes.
 
 ## 3. Proposed expansion: fictional ATM skimmer gameplay
 
@@ -46,7 +53,7 @@
 | Persistence | Mod-local state feasible; save-slot binding and offline progression rules not agreed |
 | Balance tuning | Installation time, item acquisition/cost, concurrent limit and probability curve remain unconfirmed |
 
-Suggested architecture, not approved: keep this in a separate optional gameplay module with its own JSON settings, state, timers, tests and native adapter. Do not mix it into the alarm assignment lifecycle or enable it by default. No ATM source code or implementation is included in v0.8.1.
+Suggested architecture, not approved: keep this in a separate optional gameplay module with its own JSON settings, state, timers, tests and native adapter. Do not mix it into the alarm assignment lifecycle or enable it by default. No ATM source code or implementation is included in v0.8.2.
 
 ## 4. Next steps
 

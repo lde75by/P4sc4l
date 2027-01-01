@@ -41,10 +41,14 @@ if type(vh.texture)=="function" then
 end
 if logo==nil then vh.log("P4sc4l: logo.png unavailable; using text-only header.") end
 local attached,chosen=false,false
+local observerReady,badgeReady=false,false
 local titleLayer,contentLayer,visible=nil,nil,nil
 local page,rows,cursor,body="home",{},1,""
 local lastEpoch,lastReal,lastSave,lastCardAttempt
 local lastClockAllowed=false
+local function clockAllowed(state)
+    return state and not (state.loading or state.faded_out or state.fading or state.map or state.paused or state.pause_menu or state.cutscene or state.switching or state.dead or state.not_ready or state.menu)
+end
 local padWas={}
 local waitRelease=false
 local dirty=true
@@ -134,8 +138,8 @@ local home, inbox
 local bridge
 local function liveChange(event)
     lastEpoch,lastReal=nil,event=="started" and vh.ticks() or nil
-    lastClockAllowed=event=="started" and stateCache and stateCache.free==true
-    if event=="started" and service.s.source=="incident" and bridge then bridge:clear() end
+    lastClockAllowed=event=="started" and clockAllowed(stateCache)==true
+    if event=="finished" and bridge then bridge:clear() end
     refreshCountdown()
     if chosen and page=="home" then home() end
     vh.log("P4sc4l: live window "..event)
@@ -207,14 +211,12 @@ end
 local function preparePhoneLayer()
     if not attached or titleLayer then return end
     local began=vh.ticks()
-    vh.phone.state() -- start the native phone observer once
     titleLayer=record(function()
         vh.draw.rect(0.20,0.84,0.60,0.07,0x151A23F0)
         if logo~=nil then vh.draw.image(logo,0.24,0.845,0.10,0.05) end
         vh.draw.text("P4sc4l",logo~=nil and 0.55 or 0.5,0.855,0.027,0xFFFFFFFF,1)
     end)
-    updateBadge()
-    vh.log("P4sc4l perf: phone observer/title layer "..(vh.ticks()-began).." ms")
+    vh.log("P4sc4l perf: phone title layer "..(vh.ticks()-began).." ms")
     vh.log("P4sc4l: phone screen registered; home icon="..(ICON==CUSTOM_ICON and "custom (archive required)" or "default").."; setting="..tostring(config.nativeHomeIcon).."; marker="..tostring(installed)..".")
 end
 local function open()
@@ -237,15 +239,23 @@ vh.every(150,function()
     local phase=service.s.phase
     if phase=="effect" or phase=="armed" or phase=="preparing" then
         stateCache=vh.game_state()
-        hudAllowed=stateCache and stateCache.free==true and not chosen
+        hudAllowed=stateCache and stateCache.free==true and clockAllowed(stateCache) and not chosen
         refreshCountdown()
-        if phase~="preparing" and bridge.incidentReady then incident:poll(stateCache) elseif incident.held then incident:restore("native availability lost") end
+        if phase~="preparing" and (bridge.incidentReady or incident.held) then incident:poll(stateCache) end
     else
         hudAllowed=false;refreshCountdown()
-        if incident.held then incident:restore("window ended") end
+        if incident.held then incident:poll(vh.game_state()) end
     end
     if not attached then return end
-    if not titleLayer then preparePhoneLayer();return end
+    if not observerReady then
+        local began=vh.ticks()
+        vh.phone.state() -- one observer initialization, separated from registration and layer creation
+        observerReady=true
+        vh.log("P4sc4l perf: phone observer "..(vh.ticks()-began).." ms")
+        return
+    end
+    if not chosen and not vh.phone.is_open() then if visible then hide() end;return end
+    if not titleLayer then preparePhoneLayer() end
     if chosen then
         if contentLayer and not dirty and visible~=contentLayer and phoneFocused() then showLayer(contentLayer) end
     elseif phoneFocused() then showLayer(titleLayer)
@@ -280,6 +290,7 @@ end)
 -- No F9 binding: VODKA Continued uses it for the performance panel.
 vh.every(1000,function()
     if not attached then attach();return end
+    if not badgeReady then badgeReady=true;updateBadge() end
     local phase=service.s.phase
     -- Available/armed assignments have no running countdown. Avoid needless
     -- clock calls, save writes, and game-state inspection while waiting.
@@ -287,7 +298,7 @@ vh.every(1000,function()
         local epoch=phase=="cooldown" and vh.native("CLOCK::VI_GET_CLOCK_EPOCH_SECONDS") or 0
         local real=vh.ticks()
         local state=stateCache or (phase~="cooldown" and vh.game_state())
-        local allowed=state and not (state.loading or state.faded_out or state.fading or state.map or state.paused or state.pause_menu or state.cutscene or state.switching or state.dead or state.not_ready or state.menu)
+        local allowed=clockAllowed(state)
         if type(epoch)=="number" and type(real)=="number" then
             local dm=lastEpoch and math.max(0,(epoch-lastEpoch)/60) or 0
             local ds=lastReal and lastClockAllowed and allowed and math.max(0,(real-lastReal)/1000) or 0
@@ -297,7 +308,7 @@ vh.every(1000,function()
             local event=service:advance(dm,ds)
             if event then
                 if event=="ready" then updateBadge(); vh.log("P4sc4l: ready message queued.") end
-                if event=="effect_finished" then incident:restore("timer expired") end
+                if event=="effect_finished" then incident:poll(state);bridge:clear() end
                 if chosen and page=="home" then home() end
             elseif chosen and page=="home" and (phase=="preparing" or phase=="effect") then
                 -- Refresh the countdown at one Hz without moving the player's cursor.
@@ -333,4 +344,4 @@ vh.on_unload(function()
     if attached then vh.phone_app_remove(APP) end
 end)
 refreshCountdown()
-vh.log("P4sc4l v0.8.1: experimental incident dispatch and robbery alarm bridge; no real debit.")
+vh.log("P4sc4l v0.8.2: shared incident/alarm window; experimental incident dispatch and robbery alarm bridge; no real debit.")

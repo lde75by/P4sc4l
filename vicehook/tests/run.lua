@@ -40,7 +40,7 @@ local function phoneTest(custom,hasLogo,scenario)
     local timer,poll,frame,unload,events
     local stored,card,registered=nil,nil,false
     local epoch,real,layer=0,0,0
-    local phoneOpen,mapOpen=false,false
+    local phoneOpen,mapOpen,inventoryOpen=false,false,false
     local keys={}
     local wanted,seen,incidentId=0,false,42
     local writes={}
@@ -73,7 +73,7 @@ local function phoneTest(custom,hasLogo,scenario)
             image=function(id,x,y,w,h) eq(id,0); assert(math.abs(w-2*h)<0.00001); imageCount=imageCount+1 end},
         pad=function()count("pad");return {} end,key_down=function(k)return keys[k] or false end,
         block_input=function()end,block_pad=function()end,
-        game_state=function()count("gameState");return {free=not phoneOpen and not mapOpen,map=mapOpen,phone=phoneOpen} end,
+        game_state=function()count("gameState");return {free=not phoneOpen and not mapOpen and not inventoryOpen,map=mapOpen,phone=phoneOpen,menu=inventoryOpen} end,
         on=function(name,fn)events[name]=fn end,emit=function(name,value)emitted[#emitted+1]={name,value};return true end,on_frame=function(fn)frame=fn end,
         on_unload=function(fn)unload=fn end,
         every=function(ms,fn)if ms==1000 then timer=fn elseif ms==150 then poll=fn else error("Unexpected timer") end end,native=function(name,hash,a,b)
@@ -98,7 +98,7 @@ local function phoneTest(custom,hasLogo,scenario)
         eq(calls.clock,0); eq(calls.real,0); eq(calls.gameState,0)
         phoneOpen=true; poll(); eq(calls.show,1)
         for i=1,600 do frame() end
-        eq(calls.phone,baseline+1); eq(calls.pad,0); eq(calls.show,1)
+        eq(calls.phone,baseline+2); eq(calls.pad,0); eq(calls.show,1)
         phoneOpen=false; poll()
     end
     local function open()
@@ -135,29 +135,40 @@ local function phoneTest(custom,hasLogo,scenario)
     assert(not stored.cardPending)
     if scenario=="native" then
         local token
-        for _,e in ipairs(emitted) do if e[1]=="p4sc4l:dispatch:v3:control" then token=e[2]:match("^([^|]+)|A|") or token end end
+        for _,e in ipairs(emitted) do if e[1]=="p4sc4l:dispatch:v4:control" then token=e[2]:match("^([^|]+)|A|") or token end end
         assert(token)
-        events["p4sc4l:dispatch:v3:ready"](nil,true)
-        events["p4sc4l:dispatch:v3:started"](nil,{token="stale",kind="robbery-report"});eq(stored.phase,"armed")
-        events["p4sc4l:dispatch:v3:started"](nil,{token=token,kind="unverified"});eq(stored.phase,"armed")
-        events["p4sc4l:dispatch:v3:started"](nil,{token=token,kind="robbery-report"})
+        events["p4sc4l:dispatch:v4:ready"](nil,true)
+        events["p4sc4l:dispatch:v4:started"](nil,{token="stale",kind="robbery-report"});eq(stored.phase,"armed")
+        events["p4sc4l:dispatch:v4:started"](nil,{token=token,kind="unverified"});eq(stored.phase,"armed")
+        events["p4sc4l:dispatch:v4:started"](nil,{token=token,kind="robbery-report"})
         eq(stored.phase,"effect");eq(stored.nativeWindow,true)
         poll();assert(table.concat(drawn," "):find("ALARM IN",1,true))
         local before=stored.remaining;frame();assert(calls.hud>0)
         real=real+1000;timer();eq(stored.remaining,before-1)
-        events["p4sc4l:dispatch:v3:started"](nil,{token=token,kind="robbery-report"});eq(stored.remaining,before-1)
+        events["p4sc4l:dispatch:v4:started"](nil,{token=token,kind="robbery-report"});eq(stored.remaining,before-1)
         for i=1,301 do real=real+1000;poll();timer() end
         eq(stored.phase,"cooldown")
         local found=false;for _,e in ipairs(emitted) do if e[2]==token.."|D" then found=true end end;assert(found)
-    elseif scenario=="incident" then
-        events["p4sc4l:dispatch:v3:incident-ready"](nil,true);poll()
+    elseif scenario=="incident" or scenario=="directSight" then
+        events["p4sc4l:dispatch:v4:incident-ready"](nil,true);poll()
         -- A directly witnessed incident must be left alone.
         wanted=3;seen=true;poll();eq(stored.phase,"armed");eq(#writes,0)
         wanted=0;poll();wanted=3;seen=false;poll();eq(stored.phase,"effect");eq(writes[1],false)
         poll();frame();assert(calls.hud>0)
         local before=stored.remaining;mapOpen=true;poll();frame();local hidden=calls.hud;frame();eq(calls.hud,hidden)
         real=real+1000;timer();eq(stored.remaining,before)
-        mapOpen=false;wanted=0;poll();wanted=3;seen=false;poll()
+        eq(#writes,1) -- no restoration in the map
+        mapOpen=false;inventoryOpen=true;poll();real=real+1000;timer();eq(#writes,1);eq(stored.remaining,before)
+        inventoryOpen=false;poll()
+        local token
+        for _,e in ipairs(emitted) do if e[1]=="p4sc4l:dispatch:v4:control" then token=e[2]:match("^([^|]+)|A|") or token end end
+        assert(token)
+        local beforeAlarm=stored.remaining
+        events["p4sc4l:dispatch:v4:started"](nil,{token=token,kind="robbery-report"})
+        eq(stored.remaining,beforeAlarm);eq(stored.source,"incident")
+        if scenario=="directSight" then
+            seen=true;poll();eq(stored.phase,"cooldown");eq(writes[#writes],true)
+        end
         for i=1,301 do real=real+1000;poll();timer() end
         eq(stored.phase,"cooldown");eq(writes[#writes],true)
     else
@@ -179,7 +190,8 @@ tests["Missing logo keeps app usable"]=function() phoneTest(false,false) end
 tests["Native icon survives settings replacement"]=function() phoneTest(true,true,"installedIcon") end
 tests["Idle frames avoid game API calls and failed shows are throttled"]=function() phoneTest(false,true,"performance") end
 tests["Live bridge starts countdown only on valid matching event and releases at expiry"]=function() phoneTest(false,true,"native") end
-tests["Experimental incident dispatch, direct sightings and HUD hiding"]=function() phoneTest(false,true,"incident") end
+tests["Experimental incident dispatch, inventory, shared alarm gate and HUD hiding"]=function() phoneTest(false,true,"incident") end
+tests["Direct sighting ends active window immediately"]=function() phoneTest(false,true,"directSight") end
 tests["Countdown mm:ss format and cached layer lifecycle"]=function()
     eq(Countdown.format(300),"05:00");eq(Countdown.format(125.1),"02:06");eq(Countdown.format(59),"00:59");eq(Countdown.format(0),"00:00")
     local begins,frees,draws=0,0,0

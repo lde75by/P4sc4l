@@ -19,5 +19,7 @@ int main() {
     assert(!g.arm("job1",180));
     assert(g.arm("job2",120));
     assert(g.release().count==0);
+    assert(!g.arm("job2",120)); // an expired armed token cannot restart
+    assert(g.arm("job3",120));
     std::cout << "Native alarm gate tests passed\n";
 }

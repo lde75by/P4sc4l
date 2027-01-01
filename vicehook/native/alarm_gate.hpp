@@ -35,7 +35,7 @@ public:
     }
     Batch release() {
         Batch result=pending; result.token=token; pending={};
-        if(active)spent=true;
+        if(armed||active)spent=true;
         armed=false;active=false;first=0;duration=0;
         return result;
     }

@@ -1,8 +1,8 @@
 # P4sc4l
 
-## ViceHook v0.8.1 — experimental police dispatch
+## ViceHook v0.8.2 — experimental police dispatch and bank alarm
 
-[Install the release](vicehook/README.md). Purchase the citywide assignment for 10,000 simulated BuckMe; preparation is now 60–120 unpaused real seconds, followed by one 120–300 second extra window and five-game-hour cooldown. The test button is removed from the phone; only live adapter events start the HUD. The new ASI/Lua v3 bridge logs native availability and arm acknowledgement. The new experimental incident adapter requests that the player's newly created wanted incident stop dispatching additional units, restoring the setting at expiry or direct police sighting. It does not erase wanted stars or remove existing officers. Neither actual response delay nor universal emergency reports are proven in game. Payment remains simulated. See [native details](vicehook/native/README.md).
+[Install the release](vicehook/README.md). v0.8.1 delayed police response in a user test, but dispatch was restored early during an inventory interaction and the audible bank alarm still sounded. v0.8.2 preserves incident holds through transient UI, ends the countdown on early release, and keeps the robbery alarm hook armed throughout the same shared window. Startup phone work is split and title rendering is deferred until the phone is open. The bank alarm path, actual dispatch timing and performance need in-game verification. Stars and existing officers are not removed. Payment remains simulated. See [native details](vicehook/native/README.md).
 
 ## Original C# v0.1.0 prototype (historical rules)
 
