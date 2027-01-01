@@ -1,0 +1,37 @@
+name: Publish v0.8.6 snapshot
+on:
+  push:
+    branches: ['release/0.8.6']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 955f03341bd5e2c33816ee837e092706177c2768
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet run --project tests/P4sc4l.Tests/P4sc4l.Tests.csproj -c Release
+      - run: cmake -S vicehook/native -B vicehook/native/build -A x64
+      - run: cmake --build vicehook/native/build --config Release
+      - run: ctest --test-dir vicehook/native/build -C Release --output-on-failure
+      - shell: pwsh
+        run: |
+          New-Item -ItemType Directory package
+          Copy-Item -Recurse vicehook/scripts package/scripts
+          Copy-Item vicehook/native/build/Release/P4sc4lAlarm.asi package/
+          Copy-Item vicehook/README.md package/INSTALL.md
+          New-Item -ItemType Directory package/native
+          Copy-Item vicehook/native/README.md package/native/
+          Copy-Item vicehook/native/LICENSE-ViceHook.txt package/
+          Copy-Item PROJECT.md package/
+          Copy-Item docs/ALARM_DISPATCH_086.md package/
+          Copy-Item -Recurse vicehook/home-icon package/
+          Copy-Item vicehook/Install-HomeIcon.cmd,vicehook/Install-HomeIcon.ps1 package/
+          Compress-Archive -Path package/* -DestinationPath P4sc4l-v0.8.6-Windows-x64.zip
+          gh release create v0.8.6 P4sc4l-v0.8.6-Windows-x64.zip --target 955f03341bd5e2c33816ee837e092706177c2768 --title "v0.8.6 - Early dispatch guard and alarm evidence" --notes "Experimental pre-incident local spawn restriction, dispatched-unit evidence, earlier read-only native probes, alternate alarm state notifications, and countdown only for a held native report. Native-card mode default to avoid startup app scans. 19 Lua mock groups and portable C++ tests passed locally. Full engine alarm and police interception remain unverified; offline disposable save only. Replace both Lua and ASI."
+        env:
+          GH_TOKEN: ${{ github.token }}
