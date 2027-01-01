@@ -1,0 +1,64 @@
+name: Publish v0.8.7 snapshot
+on:
+  push:
+    branches: ['release/0.8.7']
+permissions:
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 373b91e8a592ece563899fe91927918c34704416
+          fetch-depth: 0
+      - run: python vicehook/tests/verify_frozen.py
+      - run: |
+          if ! command -v lua5.4 >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y lua5.4
+          fi
+          lua5.4 vicehook/tests/run.lua
+  publish:
+    needs: verify
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 373b91e8a592ece563899fe91927918c34704416
+          fetch-depth: 0
+      - run: python vicehook/tests/verify_frozen.py
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet run --project tests/P4sc4l.Tests/P4sc4l.Tests.csproj -c Release
+      - run: cmake -S vicehook/native -B vicehook/native/build -A x64
+      - run: cmake --build vicehook/native/build --config Release
+      - run: ctest --test-dir vicehook/native/build -C Release --output-on-failure
+      - shell: pwsh
+        run: |
+          New-Item -ItemType Directory package
+          Copy-Item -Recurse vicehook/scripts package/scripts
+          New-Item -ItemType Directory baseline
+          gh release download v0.8.6 --repo lde75by/P4sc4l --pattern P4sc4l-v0.8.6-Windows-x64.zip --dir baseline
+          if ($LASTEXITCODE -ne 0) { throw "Original v0.8.6 release could not be downloaded" }
+          Expand-Archive -Path baseline/P4sc4l-v0.8.6-Windows-x64.zip -DestinationPath baseline/extracted
+          Copy-Item baseline/extracted/P4sc4lAlarm.asi package/
+          $original = (Get-FileHash baseline/extracted/P4sc4lAlarm.asi -Algorithm SHA256).Hash
+          $packaged = (Get-FileHash package/P4sc4lAlarm.asi -Algorithm SHA256).Hash
+          if ($original -ne $packaged) { throw "Frozen ASI changed" }
+          Write-Host "Frozen v0.8.6 ASI SHA256: $packaged"
+          Copy-Item vicehook/README.md package/INSTALL.md
+          New-Item -ItemType Directory package/native
+          Copy-Item vicehook/native/README.md package/native/
+          Copy-Item vicehook/native/LICENSE-ViceHook.txt package/
+          Copy-Item PROJECT.md package/
+          Copy-Item vicehook/frozen-dispatch.json package/
+          Copy-Item docs/PHONE_FREEZE_087.md,docs/ALARM_DISPATCH_086.md package/
+          Copy-Item -Recurse vicehook/home-icon package/
+          Copy-Item vicehook/Install-HomeIcon.cmd,vicehook/Install-HomeIcon.ps1 package/
+          Compress-Archive -Path package/* -DestinationPath P4sc4l-v0.8.7-Windows-x64.zip
+          gh release create v0.8.7 P4sc4l-v0.8.7-Windows-x64.zip --target 373b91e8a592ece563899fe91927918c34704416 --title "v0.8.7 - Phone-first and frozen dispatch" --notes "Phone app restored as default; no ViceMenu required. Deferred initialization, reduced polling, cached UI layers and isolated phone errors. Original v0.8.6 ASI reused and SHA256 verified; protocol v8 and gameplay defaults unchanged. Dispatch freeze guards protected source and runtime wiring. 21 Lua mock groups, native and simulator tests. Actual in-game phone performance and persistent native contacts remain unverified. First phone opening may need one reopen. Offline disposable save only."
+          if ($LASTEXITCODE -ne 0) { throw "Release publication failed" }
+        env:
+          GH_TOKEN: ${{ github.token }}
