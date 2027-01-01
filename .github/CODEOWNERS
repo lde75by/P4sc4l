@@ -1,0 +1,18 @@
+# The working dispatch implementation requires explicit owner review.
+/vicehook/native/ @lde75by
+/vicehook/scripts/p4sc4l/main.lua @lde75by
+/vicehook/scripts/p4sc4l/core.lua @lde75by
+/vicehook/scripts/p4sc4l/countdown.lua @lde75by
+/vicehook/scripts/p4sc4l/native_bridge.lua @lde75by
+/vicehook/scripts/p4sc4l/dispatch_incident.lua @lde75by
+/vicehook/scripts/p4sc4l/dispatch_orders.lua @lde75by
+/vicehook/scripts/p4sc4l/spawn_guard.lua @lde75by
+/vicehook/scripts/p4sc4l/alarm_notice.lua @lde75by
+/vicehook/scripts/p4sc4l/alarm_probe.lua @lde75by
+/vicehook/scripts/p4sc4l/payment.lua @lde75by
+/vicehook/scripts/p4sc4l/settings.json @lde75by
+/vicehook/frozen-dispatch.json @lde75by
+/vicehook/tests/verify_frozen.py @lde75by
+/.github/workflows/ @lde75by
+/.github/CODEOWNERS @lde75by
+/.gitattributes @lde75by

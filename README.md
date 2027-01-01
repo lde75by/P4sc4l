@@ -1,8 +1,12 @@
 # P4sc4l
 
-## ViceHook v0.8.6 — site-aware alarm and dispatch
+## ViceHook v0.8.7 — site-aware alarm and dispatch
 
 [Install the release](vicehook/README.md). The native alarm gate now accepts NPC-triggered alarms only at the player's freshly sampled robbery site, verifies native alarm state, and monitors other robbery events without altering them. Valid player incidents can be detected before wanted stars, if the game exposes them early. A single Lua gameplay timer controls release; direct police sightings remain unaffected by the service. No global police or wanted-level changes. Real BuckMe is experimental, opt-in and off by default. Windows/story-mode in-game verification is still pending. See [native details](vicehook/native/README.md).
+
+## v0.8.7 — phone-first, dispatch frozen
+
+[Research, implementation and freeze policy](docs/PHONE_FREEZE_087.md). The default P4sc4l phone app is restored; ViceMenu is no longer needed. Deferred first-use discovery, limited focus polling, cached badges and reusable layers reduce UI work. The native engine and mechanics modules are locked to v0.8.6; release uses the original ASI (protocol v8). Runtime wiring and gameplay defaults are checked by the dispatch freeze CI gate. Actual in-game performance and complete dispatch interception remain unverified.
 
 ## v0.8.6 — early dispatch restriction and evidence
 

@@ -7,6 +7,7 @@ local Payment=require("payment")
 local AlarmNotice=require("alarm_notice")
 local PhoneReply=require("phone_reply")
 local SpawnGuard=require("spawn_guard")
+local PhoneApp=require("phone_app")
 local function json(name)
     local data,why=vh.json.decode(assert(vh.read_file(name),"Missing "..name))
     return assert(data,why)
@@ -30,41 +31,17 @@ end
 if service.s.phase=="effect" then
     service:advance(0,service.s.remaining)
 end
-local APP=vh.joaat("p4sc4l_preview")
--- Native tile pictures are name64 keys, not overlay texture handles.
--- Enable the private key only after installing the optional vicerpf home-icon package.
-local DEFAULT_ICON=0x7F76BAFA77B67264
-local CUSTOM_ICON=0x66D55E93E992F9EB
--- Keep the installation marker outside the shipped settings so ordinary
--- updates cannot silently switch an installed home tile back to stock.
-local installed=false
-if config.nativeHomeIcon=="auto" then
-    local ok,marker=pcall(vh.read_file,"home-icon.installed")
-    installed=ok and type(marker)=="string" and marker:match("^66d55e93e992f9eb%s*$")~=nil
-end
-local ICON=(config.nativeHomeIcon==true or installed) and CUSTOM_ICON or DEFAULT_ICON
-local logo
-if not cardOnly and type(vh.texture)=="function" then
-    local ok,id=pcall(vh.texture,"logo.png")
-    if ok and type(id)=="number" and id>=0 then logo=id end
-end
-if logo==nil and not cardOnly then vh.log("P4sc4l: logo.png unavailable; using text-only header.") end
-local attached,chosen=false,false
 local cardId,statusCardPending,statusCardAttempt
 local phoneProbePending=false
 local incident
 local spawnGuard
-local observerReady,badgeReady,screenTracking=false,false,false
-local titleLayer,contentLayer,visible=nil,nil,nil
-local page,rows,cursor,body="home",{},1,""
+local badgeReady=false
+local app
 local lastEpoch,lastReal,lastSave,lastCardAttempt
 local lastClockAllowed=false
 local function clockAllowed(state)
     return state and not (state.loading or state.faded_out or state.fading or state.map or state.paused or state.pause_menu or state.cutscene or state.switching or state.dead or state.not_ready or state.menu)
 end
-local padWas={}
-local waitRelease=false
-local dirty=true
 local countdown=Countdown.new(vh)
 local hudAllowed=false
 local stateCache=nil
@@ -75,79 +52,43 @@ end
 local function unlocked()
     return config.unlockMode=="Immediate" or vh.store.get("mission_unlocked",false)==true
 end
-local function updateBadge()
-    if attached then vh.phone_app_badge(APP,service.s.unread==true) end
-end
--- Deliberately distinct phone UI; layers use normalized coordinates on the phone itself.
-local COLORS={bg=0x141C25FF,header=0x1C3340FF,accent=0x58CFACFF,text=0xF5F7FAFF,muted=0xA6B8C6FF,row=0x22313FFF,selected=0x345E59FF}
-local function wrap(text,max)
-    local out={}
-    for line in (text.."\n"):gmatch("(.-)\n") do
-        local current=""
-        for word in line:gmatch("%S+") do
-            if #current+#word+1>max and current~="" then out[#out+1]=current; current=word
-            else current=current=="" and word or current.." "..word end
-        end
-        out[#out+1]=current
+-- UI receives only the phone/render/input capabilities, not vh.native,
+-- vh.emit, persistence, the service object or the gameplay configuration.
+local phoneApi={
+    joaat=vh.joaat,readIconMarker=function()return vh.read_file("home-icon.installed")end,
+    texture=vh.texture,ticks=vh.ticks,log=vh.log,game_state=vh.game_state,
+    phone_app_add=vh.phone_app_add,phone_app_remove=vh.phone_app_remove,
+    phone_app_badge=vh.phone_app_badge,phone_app_shown=vh.phone_app_shown,
+    phone={is_open=vh.phone.is_open,state=vh.phone.state,show=vh.phone.show,hide=vh.phone.hide},
+    layer_begin=vh.layer_begin,layer_end=vh.layer_end,layer_free=vh.layer_free,
+    draw={rect=vh.draw.rect,text=vh.draw.text,image=vh.draw.image},
+    pad=vh.pad,key_down=vh.key_down,block_input=vh.block_input,block_pad=vh.block_pad
+}
+local home,inbox
+app=PhoneApp.new(phoneApi,{cardOnly=cardOnly,nativeHomeIcon=config.nativeHomeIcon,realPayment=config.experimentalBuckMeDebit==true},{
+    unlocked=unlocked,clockAllowed=clockAllowed,home=function()home()end,
+    decline=function()service:decline()end,
+    onOpen=function()hudAllowed=false;refreshCountdown()end
+})
+-- Phone failures are isolated from the frozen alarm/dispatch callbacks.
+local uiFailed=false
+local function phoneCall(fn,...)
+    if uiFailed then return end
+    local ok,result=pcall(fn,app,...)
+    if not ok then
+        uiFailed=true;vh.log("P4sc4l phone UI disabled for this session: "..tostring(result))
+        pcall(app.unload,app)
+        app.chosen=false
     end
-    return out
+    if ok then return result end
 end
-local function record(draw)
-    local layer=vh.layer_begin(); draw(); vh.layer_end(); return layer
-end
--- Keep the previous displayed layer alive until its replacement is accepted.
-local function showLayer(layer)
-    if not layer or visible==layer then return end
-    if vh.phone.show(layer)==true then
-        local previous=visible
-        visible=layer
-        if previous and previous~=titleLayer and previous~=contentLayer then vh.layer_free(previous) end
-    end
-end
-local function render()
-    local nextLayer=record(function()
-        vh.draw.rect(0,0,1,1,COLORS.bg)
-        vh.draw.rect(0,0,1,0.15,COLORS.header)
-        -- Phone screen is 512 x 1024: half as much normalized height
-        -- as width keeps the original square mark undistorted.
-        if logo~=nil then vh.draw.image(logo,0.055,0.025,0.20,0.10) end
-        vh.draw.text("P4sc4l",logo~=nil and 0.29 or 0.07,0.047,0.055,COLORS.text)
-        vh.draw.text(config.experimentalBuckMeDebit==true and "LIVE PAY" or "PREVIEW",0.92,0.105,0.023,COLORS.accent,2)
-        local y=0.185
-        for _,line in ipairs(wrap(body,32)) do
-            if y>0.55 then break end
-            vh.draw.text(line,0.075,y,0.029,COLORS.text)
-            y=y+0.043
-        end
-        y=math.max(y+0.025,0.37)
-        for i,row in ipairs(rows) do
-            vh.draw.rect(0.055,y,0.89,0.082,i==cursor and COLORS.selected or COLORS.row)
-            vh.draw.text(row.label,0.09,y+0.025,0.029,i==cursor and COLORS.accent or COLORS.text)
-            y=y+0.095
-        end
-        vh.draw.text("UP/DOWN  ENTER  BACK",0.5,0.95,0.022,COLORS.muted,1)
-    end)
-    local prev=contentLayer
-    contentLayer=nextLayer
-    dirty=false
-    if prev and prev~=visible then vh.layer_free(prev) end
-    if chosen then showLayer(nextLayer) end
-end
-local function ui(name,text,options)
-    page,body,rows,cursor,dirty=name,text,options,1,true
-end
+local function updateBadge() phoneCall(app.setBadge,service.s.unread==true) end
+local COLORS=PhoneApp.COLORS
+local wrap=PhoneApp.wrap
+local function record(draw) return PhoneApp.record(phoneApi,draw) end
+local function ui(name,text,options) app:ui(name,text,options) end
 local function row(label,fn) return {label=label,action=fn} end
-local function hide()
-    if visible then
-        vh.phone.hide()
-        if visible~=titleLayer and visible~=contentLayer then vh.layer_free(visible) end
-        visible=nil
-    end
-end
-local function close()
-    chosen=false; hide(); service:decline(); page="home"
-end
-local home, inbox
+local function close() app:close() end
 local bridge
 local function liveChange(event)
     if event~="updated" then
@@ -156,7 +97,7 @@ local function liveChange(event)
     end
     if event=="finished" and bridge then bridge:clear();if spawnGuard then spawnGuard:clear("window finished") end end
     refreshCountdown()
-    if chosen and page=="home" then home() end
+    if app.chosen and app.page=="home" then phoneCall(function()home()end) end
     vh.log("P4sc4l: live window "..event)
 end
 bridge=NativeBridge.new(vh,service,config,liveChange)
@@ -204,7 +145,9 @@ local function acceptDispatch()
     end
     return ok,ok and dialog.accepted or reason or "Preview funds exhausted. No actual BuckMe charged."
 end
-local reply=PhoneReply.new(vh,function()
+local replyApi={phone={text=vh.phone.text,is_open=vh.phone.is_open},hud=vh.hud and {clear=vh.hud.clear} or nil,
+    ticks=vh.ticks,log=vh.log,notify=vh.notify,layer_free=vh.layer_free,pad=vh.pad,key_down=vh.key_down,block_input=vh.block_input,block_pad=vh.block_pad}
+local reply=PhoneReply.new(replyApi,function()
     local _,message=acceptDispatch()
     statusCardPending=message
 end,function() service:decline() end)
@@ -236,7 +179,8 @@ home=function()
     if not unlocked() then return ui("home","Contact locked.",{row("Close",close)}) end
     if s.phase=="available" then
         if s.paymentPending then return ui("home","Payment unresolved. Check your BuckMe balance and reconcile before retrying.",{row("Close",close)}) end
-        ui("home","BuckMe checking: "..checking()..(config.experimentalBuckMeDebit==true and ". Experimental real debit enabled." or ". Preview only: no real charge."),{
+        local status=config.experimentalBuckMeDebit==true and ("BuckMe checking: "..checking()..". Experimental real debit enabled.") or ("Preview balance: $"..s.balance..". No real charge.")
+        ui("home",status,{
             row("Text P4sc4l",offerDispatch),row("Inbox",inbox),row("Close",close)})
     elseif s.phase=="armed" then
         local native=config.nativeAlarmHook==true and bridge.armedAck
@@ -250,49 +194,13 @@ home=function()
         ui("home",message.." ("..s.phase..")",{row("Inbox",inbox),row("Close",close)})
     end
 end
-local function attach()
-    if cardOnly or attached or not unlocked() then return end
-    -- Do not initialize the phone UI in a loading screen or paused menu.
-    local state=vh.game_state()
-    if not clockAllowed(state) or not (state.free or state.phone) then return end
-    local began=vh.ticks()
-    if not vh.phone_app_add(APP,ICON) then return end
-    attached=true
-    if config.experimentalBuckMeDebit==true then bridge:probe() end
-    vh.log("P4sc4l perf: app registration "..(vh.ticks()-began).." ms")
-end
-local function preparePhoneLayer()
-    if not attached or titleLayer then return end
-    local began=vh.ticks()
-    titleLayer=record(function()
-        vh.draw.rect(0.20,0.84,0.60,0.07,0x151A23F0)
-        if logo~=nil then vh.draw.image(logo,0.24,0.845,0.10,0.05) end
-        vh.draw.text("P4sc4l",logo~=nil and 0.55 or 0.5,0.855,0.027,0xFFFFFFFF,1)
-    end)
-    vh.log("P4sc4l perf: phone title layer "..(vh.ticks()-began).." ms")
-    vh.log("P4sc4l: phone screen registered; home icon="..(ICON==CUSTOM_ICON and "custom (archive required)" or "default").."; setting="..tostring(config.nativeHomeIcon).."; marker="..tostring(installed)..".")
-end
-local function open()
-    if not attached or not unlocked() then return end
-    hudAllowed=false;refreshCountdown()
-    chosen=true; waitRelease=true
-    home()
-end
-vh.on("phone_select",function(_,event)
-    if event.focused==APP and event.item==0xE15DE0A1 and not chosen then open() end
-end)
-local function phoneFocused()
-    if not attached then return false end
-    local state=vh.phone.state()
-    return state and state.open and state.focused_app==APP
-end
--- Focus/title updates do not need frame-rate polling. Failed layer shows
--- are also retried here, rather than hammering the renderer every frame.
+vh.on("phone_select",function(_,event) phoneCall(app.select,event) end)
+-- The 150ms mechanical poll is unchanged; phone work follows it.
 vh.every(150,function()
     local phase=service.s.phase
     if phase=="effect" or phase=="armed" or phase=="preparing" then
         stateCache=vh.game_state()
-        hudAllowed=stateCache and stateCache.free==true and clockAllowed(stateCache) and not chosen
+        hudAllowed=stateCache and stateCache.free==true and clockAllowed(stateCache) and not app.chosen
         refreshCountdown()
         if phase~="preparing" and (bridge.incidentReady or incident.held) then incident:poll(stateCache) end
         spawnGuard:poll(stateCache,bridge.spawnReady,incident.mission)
@@ -301,60 +209,16 @@ vh.every(150,function()
         if incident.held then incident:poll(vh.game_state()) end
         if spawnGuard.handle~=nil then spawnGuard:clear("inactive") end
     end
-    if cardOnly or not attached then return end
-    if not screenTracking then
-        local began=vh.ticks()
-        vh.phone.is_open() -- lightweight render tracking; game_state.phone needs this first.
-        screenTracking=true
-        vh.log("P4sc4l perf: phone screen tracking "..(vh.ticks()-began).." ms")
-        return
-    end
-    if not observerReady then
-        local state=vh.game_state()
-        if not clockAllowed(state) or not state.phone then return end
-        local began=vh.ticks()
-        vh.phone.state() -- one observer initialization, separated from registration and layer creation
-        observerReady=true
-        vh.log("P4sc4l perf: phone observer "..(vh.ticks()-began).." ms")
-        return
-    end
-    if not chosen and not vh.phone.is_open() then if visible then hide() end;return end
-    if not titleLayer then preparePhoneLayer() end
-    if chosen then
-        if contentLayer and not dirty and visible~=contentLayer and phoneFocused() then showLayer(contentLayer) end
-    elseif phoneFocused() then showLayer(titleLayer)
-    else hide() end
+    phoneCall(app.poll,phase~="effect")
 end)
-local NAV_KEYS={"UP","DOWN","ENTER","BACK"}
 vh.on_frame(function()
     -- Only one cached draw call during active windows; otherwise no HUD work.
-    if hudAllowed and not chosen then countdown:draw() end
+    if hudAllowed and not app.chosen then countdown:draw() end
     if reply.opened then reply:frame();return end
-    if not chosen then return end
-    if not phoneFocused() then close(); return end
-    local pad=vh.pad() or {}
-    local function held(key,p) return vh.key_down(key) or pad[p] end
-    local input={up=held("UP","up"),down=held("DOWN","down"),accept=held("ENTER","a"),back=held("BACK","b")}
-    -- Consume only app navigation keys; leave pause/start and other game controls alone.
-    for _,key in ipairs(NAV_KEYS) do vh.block_input(key) end
-    vh.block_pad("up","down","a","b")
-    if waitRelease then
-        if not input.accept and not input.back then waitRelease=false end
-    else
-        if input.up and not padWas.up then cursor=(cursor-2)%#rows+1; dirty=true
-        elseif input.down and not padWas.down then cursor=cursor%#rows+1; dirty=true
-        elseif input.back and not padWas.back then
-            if page=="home" then close() else service:decline(); home() end
-        elseif input.accept and not padWas.accept then
-            local selected=rows[cursor]; if selected then selected.action() end
-        end
-    end
-    padWas=input
-    if chosen and dirty then render() end
+    if app.chosen then phoneCall(app.frame) end
 end)
 -- No F9 binding: VODKA Continued uses it for the performance panel.
 vh.every(1000,function()
-    if not attached and not cardOnly then attach();return end
     if not badgeReady then badgeReady=true;updateBadge();bridge:probe() end
     local phase=service.s.phase
     -- Available/armed assignments have no running countdown. Avoid needless
@@ -374,10 +238,10 @@ vh.every(1000,function()
             if event then
                 if event=="ready" then updateBadge(); vh.log("P4sc4l: ready message queued.") end
                 if event=="effect_finished" then incident:poll(state);bridge:clear();spawnGuard:clear("expiry") end
-                if chosen and page=="home" then home() end
-            elseif chosen and page=="home" and (phase=="preparing" or phase=="effect") then
+                if app.chosen and app.page=="home" then phoneCall(function()home()end) end
+            elseif app.chosen and app.page=="home" and (phase=="preparing" or phase=="effect") then
                 -- Refresh the countdown at one Hz without moving the player's cursor.
-                local previous=cursor;home();cursor=math.min(previous,#rows)
+                local previous=app.cursor;phoneCall(function()home();app.cursor=math.min(previous,#app.rows)end)
             end
             if not lastSave or real-lastSave>=10000 or real<lastSave then
                 if service.s.phase~="available" then service:save() end
@@ -387,6 +251,8 @@ vh.every(1000,function()
     else lastEpoch,lastReal=nil,nil;lastClockAllowed=false end
     refreshCountdown()
     if incident.mission then bridge:clear() else bridge:sync() end
+    -- Registration cannot skip a gameplay tick or native heartbeat.
+    if service.s.phase~="effect" then phoneCall(app.attach) end
     -- A native card is only requested in free roam, not while the phone/pause UI is active.
     -- API success means queued, not guaranteed displayed. Keep inbox and badge as fallbacks.
     -- Explicit native-card status/quote requests wait for free roam, without
@@ -439,7 +305,7 @@ vh.on("phone_card",function(_,v)
         vh.log("P4sc4l: native text card opened by player")
     end
 end)
-if type(vh.page)=="function" then
+if cardOnly and type(vh.page)=="function" then
     local menu=vh.page("P4sc4l")
     menu:action("Probe native phone (open phone next)",function() phoneProbePending=true;if cardOnly then vh.phone.is_open() end;vh.notify("P4sc4l: open the phone to read capabilities once") end)
     if cardOnly then
@@ -478,10 +344,8 @@ end
 vh.on_unload(function()
     if cardId and vh.hud and type(vh.hud.clear)=="function" then vh.hud.clear(cardId,"card") end
     reply:clear(true)
-    spawnGuard:clear("mod unload");incident:restore("mod unload");bridge:clear();countdown:clear();service:save(); hide()
-    if contentLayer then vh.layer_free(contentLayer) end
-    if titleLayer then vh.layer_free(titleLayer) end
-    if attached then vh.phone_app_remove(APP) end
+    spawnGuard:clear("mod unload");incident:restore("mod unload");bridge:clear();countdown:clear();service:save()
+    pcall(app.unload,app)
 end)
 refreshCountdown()
-vh.log("P4sc4l v0.8.6: early local spawn restriction, dispatch-order evidence and native alarm diagnostics.")
+vh.log("P4sc4l v0.8.7: phone app restored; v0.8.6 alarm and dispatch engine frozen (protocol v8).")

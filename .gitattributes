@@ -1,0 +1,7 @@
+vicehook/scripts/p4sc4l/*.lua text eol=lf
+vicehook/scripts/p4sc4l/settings.json text eol=lf
+vicehook/native/*.cpp text eol=lf
+vicehook/native/*.hpp text eol=lf
+vicehook/native/CMakeLists.txt text eol=lf
+vicehook/frozen-dispatch.json text eol=lf
+vicehook/tests/verify_frozen.py text eol=lf

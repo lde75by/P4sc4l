@@ -39,6 +39,7 @@ local function phoneTest(custom,hasLogo,scenario)
     c.nativeHomeIcon=scenario=="installedIcon" and "auto" or custom
     local timer,poll,frame,unload,events
     local stored,card,registered=nil,nil,false
+    if scenario=="uiFailure" then stored={phase="armed",balance=40000,delay=120,remaining=0,scope="dispatch"} end
     local cardSeq,cardOptions=0,nil
     local notices={}
     local actions={};c.phoneMode=scenario=="cardOnly" and "native-card" or nil
@@ -67,7 +68,7 @@ local function phoneTest(custom,hasLogo,scenario)
         page=function()return {action=function(_,name,fn)actions[name]=fn end} end,
         joaat=function()return 123 end,log=function(message)logs[#logs+1]=message end,notify=function(message)notices[#notices+1]=message end,
         hud={clear=function()end},
-        phone_app_add=function(_,icon)eq(icon,custom and 0x66D55E93E992F9EB or 0x7F76BAFA77B67264);registered=true;return true end,phone_app_remove=function()registered=false end,
+        phone_app_add=function(_,icon)if scenario=="uiFailure" then error("phone failure") end;eq(icon,custom and 0x66D55E93E992F9EB or 0x7F76BAFA77B67264);registered=true;return true end,phone_app_remove=function()registered=false end,
         phone_app_badge=function(_,value)badge=value end,
         phone={selected_app=function()count("phone");return 123 end,is_open=function()count("phone");return phoneOpen end,
             state=function()count("phone");return {open=phoneOpen,focused_app=123} end,
@@ -96,6 +97,11 @@ local function phoneTest(custom,hasLogo,scenario)
         game_time=function()count("real");return real end,ticks=function()return real end
     }
     dofile("vicehook/scripts/p4sc4l/main.lua")
+    if scenario=="uiFailure" then
+        timer();poll();timer();assert(not registered)
+        local count=0;for _,e in ipairs(emitted) do if e[1]=="p4sc4l:dispatch:v8:control" and e[2]:find("|A|",1,true) then count=count+1 end end
+        assert(count>=2,"native heartbeat lost after UI failure");eq(stored.phase,"armed");unload();c.phoneMode=nil;c.nativeHomeIcon=nil;return
+    end
     if scenario=="cardOnly" then
         timer();poll();assert(not registered);eq(calls.phone,0)
         actions["Request dispatch quote"]();timer();eq(card,d.quote);assert(cardOptions.layer);eq(stored,nil)
@@ -313,6 +319,38 @@ tests["Dispatch order query frees its temporary itemset on error"]=function()
     end}
     eq(Orders.count(game,"ped"),2);eq(destroys,1)
     fail=true;eq(Orders.count(game,"ped"),nil);eq(destroys,2)
+end
+tests["Broken phone registration cannot stop native heartbeats"]=function() phoneTest(false,true,"uiFailure") end
+tests["Lazy phone discovery, cached badge, reusable content and no frame-rate focus scan"]=function()
+    local App=require("phone_app")
+    local shown,open,focus,tick=0,false,123,0
+    local reads,tracking,added,badge,alloc,freed,draw,shows=0,0,0,0,0,0,0,0
+    local keys={}
+    local app
+    local api={joaat=function()return 123 end,readIconMarker=function()end,ticks=function()return tick end,log=function()end,
+        game_state=function()return {free=not open,phone=open} end,
+        phone_app_add=function()added=added+1;return true end,phone_app_remove=function()end,
+        phone_app_badge=function()badge=badge+1;return true end,phone_app_shown=function()return shown end,
+        phone={is_open=function()tracking=tracking+1;return open end,state=function()reads=reads+1;return {open=open,focused_app=focus}end,
+            show=function()shows=shows+1;return true end,hide=function()end},
+        layer_begin=function(id)if not id then alloc=alloc+1;id=alloc end;return id end,layer_end=function()draw=draw+1 end,layer_free=function()freed=freed+1 end,
+        draw={rect=function()end,text=function()end,image=function()end},pad=function()return {}end,key_down=function(k)return keys[k]end,
+        block_input=function()end,block_pad=function()end}
+    local function home()app:ui("home","Messages",{{label="Text P4sc4l",action=function()end},{label="Inbox",action=function()end}})end
+    app=App.new(api,{},{unlocked=function()return true end,clockAllowed=function()return true end,home=home,onOpen=function()end,decline=function()end})
+    app:setBadge(false);app:attach();eq(added,1);eq(badge,1)
+    app:setBadge(false);eq(badge,1)
+    for i=1,600 do app:poll();app:frame() end
+    eq(tracking,0);eq(reads,0);eq(alloc,0)
+    shown=1;open=true;app:poll();eq(tracking,1);eq(reads,0)
+    app:poll();eq(reads,1);app:poll();eq(alloc,1);eq(shows,1)
+    app:select({focused=123,item=0xE15DE0A1,home=true});app:frame();eq(alloc,2);eq(shows,2)
+    local before=reads
+    for i=1,100 do app:frame() end
+    eq(reads,before);eq(alloc,2);eq(shows,2)
+    keys.DOWN=true;app:frame();keys.DOWN=false;app:frame();eq(app.cursor,2);eq(alloc,2);eq(shows,2)
+    focus=456;app:poll();eq(app.chosen,false)
+    app:unload();eq(freed,2)
 end
 local count=0
 for name,fn in pairs(tests) do fn(); count=count+1; print("PASS "..name) end

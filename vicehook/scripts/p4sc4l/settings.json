@@ -13,7 +13,7 @@
   "maxPreparationRealSeconds": 120,
   "nativeDispatchIncident": true,
   "experimentalBuckMeDebit": false,
-  "phoneMode": "native-card",
+  "phoneMode": "app",
   "nativePursuerCheck": true,
   "nativeCopDispatch": true,
   "bankAlarmSites": [

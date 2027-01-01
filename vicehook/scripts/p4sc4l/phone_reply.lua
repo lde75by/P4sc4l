@@ -1,6 +1,7 @@
 -- ViceHook native incoming card with a mod-owned, in-phone reply layer.
 -- No native Contacts/WhatUp record is inserted. Only the exact card ID
 -- opens a reply session, and a reply is accepted at most once.
+local _ENV={type=type,pcall=pcall,tostring=tostring}
 local M={}
 function M.new(vh,accept,decline)
     local self={}

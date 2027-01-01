@@ -1,0 +1,52 @@
+{
+  "engine_baseline": "v0.8.6",
+  "integration_baseline": "v0.8.7",
+  "protocol": "v8",
+  "files_sha256": {
+    "vicehook/scripts/p4sc4l/core.lua": "ea7563ff61887ad90be8e0b383339103035fac9019d7347d8f075a0b969f34fe",
+    "vicehook/scripts/p4sc4l/countdown.lua": "ff0c01733b2d6fa1ff26fabba2859aafa44aba1f1cb1af1fd5641d65428c0ec6",
+    "vicehook/scripts/p4sc4l/native_bridge.lua": "33020aa0d1cfb149bcf00d18825223f2c68692f9de0346166d6d3d85c06d5d8a",
+    "vicehook/scripts/p4sc4l/dispatch_incident.lua": "e6069973d6ab832daa80b6eaf41c3f5439ccb4369693f1e20680a72732a93feb",
+    "vicehook/scripts/p4sc4l/dispatch_orders.lua": "74cbfad0cf1a80f4d90dd976710ff323fd678ba399bedce899e39a42e9bdda6a",
+    "vicehook/scripts/p4sc4l/spawn_guard.lua": "f142f972a8291d5031d6605b4ac770204466ff140d7e8eb193458ed54ac62e21",
+    "vicehook/scripts/p4sc4l/alarm_notice.lua": "3b70e3c7b9fba1f825f3269cd051261668d66ac79ee0329c3356edbc1bc1b7fd",
+    "vicehook/scripts/p4sc4l/payment.lua": "031e081e659a88956ad18580436ebcf4c4985f45dd3241ab3783372eea2684b3",
+    "vicehook/scripts/p4sc4l/alarm_probe.lua": "312ebf23a784235423ca9939feb45e83a3a9e80f6cedb61e1c9d87163f6f5d3d",
+    "vicehook/native/alarm_hook.cpp": "654601a436c86337fd8595d12d60761837d8dcbb05268f477026802e29dcff9a",
+    "vicehook/native/alarm_gate.hpp": "343c9fd98beb14e68bbd37dffb60173d1a998dc23c15a8fabbfc2352a0f2ac34",
+    "vicehook/native/alarm_gate_test.cpp": "8d006a45690fbc9e066cf6ed3b82a63007de4e03b9f8efd89357e642185fe9f1",
+    "vicehook/native/CMakeLists.txt": "168f44e869f036f150f7a74cdecfafd06182a908d6bad00e59c0593fce007f54",
+    "vicehook/scripts/p4sc4l/main.lua": "abd3893883bf5347deebc4d1589d57692659680b21ed3c44ae7083729ffc28da"
+  },
+  "phone_only_settings": [
+    "phoneMode",
+    "nativeHomeIcon",
+    "dialogueLanguage"
+  ],
+  "gameplay_settings": {
+    "fee": 10000,
+    "minDelayRealSeconds": 120,
+    "maxDelayRealSeconds": 300,
+    "cooldownGameMinutes": 300,
+    "unlockMode": "Immediate",
+    "previewBalance": 50000,
+    "minPreparationRealSeconds": 60,
+    "nativeAlarmHook": true,
+    "showAlarmCountdown": true,
+    "maxPreparationRealSeconds": 120,
+    "nativeDispatchIncident": true,
+    "experimentalBuckMeDebit": false,
+    "nativePursuerCheck": true,
+    "nativeCopDispatch": true,
+    "bankAlarmSites": [
+      "175C7655",
+      "147CF385"
+    ],
+    "nativeLocalSpawnGuard": true,
+    "nativeDispatchOrders": true
+  },
+  "phone_modules": [
+    "phone_app.lua",
+    "phone_reply.lua"
+  ]
+}

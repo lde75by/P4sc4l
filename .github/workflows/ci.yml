@@ -3,6 +3,27 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  dispatch-freeze:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify the tested dispatch baseline
+        run: |
+          if git rev-parse --verify refs/tags/v0.8.7 >/dev/null 2>&1; then
+            git show v0.8.7:vicehook/tests/verify_frozen.py > "$RUNNER_TEMP/verify_frozen.py"
+            python "$RUNNER_TEMP/verify_frozen.py" --root "$PWD"
+          else
+            python vicehook/tests/verify_frozen.py
+          fi
+      - name: Lua integration tests
+        run: |
+          if ! command -v lua5.4 >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y lua5.4
+          fi
+          lua5.4 vicehook/tests/run.lua
   test:
     runs-on: windows-latest
     steps:

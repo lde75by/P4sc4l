@@ -5,7 +5,7 @@ This optional Windows x64 ASI is an experimental citywide robbery-alarm adapter,
 ## Build and installation
 
 1. Download the matching P4sc4l repository ZIP and replace the Lua files under `mods/scripts/p4sc4l` (preserve the assignment store).
-2. Use `P4sc4lAlarm.asi` from the matching v0.8.6 release asset. Alternatively build with Visual Studio C++ Build Tools and CMake in a Windows developer terminal:
+2. Use `P4sc4lAlarm.asi` from the v0.8.6 engine binary included unchanged in v0.8.7. Alternatively build with Visual Studio C++ Build Tools and CMake in a Windows developer terminal:
 
    ```powershell
    cmake -S vicehook/native -B vicehook/native/build -A x64
@@ -57,3 +57,7 @@ See [research and test guide](../../docs/PHONE_ALARM_085.md). v7 matching Lua/AS
 ## v0.8.6 — early dispatch restriction and evidence
 
 [Research, implementation and test guide](../../docs/ALARM_DISPATCH_086.md). v8 protocol, replace Lua and ASI together. Experimental pre-incident local spawn restriction using an owned game handle; native dispatch-order evidence; read-only early report/dispatch/element probes; alternate alarm flag notification. A confirmed held robbery report is required for a visible countdown; a setter request or local spawn restriction alone is not proof of police delay. Default native-card mode avoids custom app initialization. Set phoneMode to app to retain the old tile. Native contact registration and universal engine interception remain unresolved. Offline disposable save only.
+
+## v0.8.7 — phone-first, dispatch frozen
+
+[Research, implementation and freeze policy](../../docs/PHONE_FREEZE_087.md). The default P4sc4l phone app is restored; ViceMenu is no longer needed. Deferred first-use discovery, limited focus polling, cached badges and reusable layers reduce UI work. The native engine and mechanics modules are locked to v0.8.6; release uses the original ASI (protocol v8). Runtime wiring and gameplay defaults are checked by the dispatch freeze CI gate. Actual in-game performance and complete dispatch interception remain unverified.
