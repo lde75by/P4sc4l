@@ -1,0 +1,27 @@
+name: Publish v0.7.0 snapshot
+on:
+  push:
+    branches: ['release/0.7.0']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e7d2d651ae399dd70846624d592fcc179740f8f9
+      - run: cmake -S vicehook/native -B vicehook/native/build -A x64
+      - run: cmake --build vicehook/native/build --config Release
+      - run: ctest --test-dir vicehook/native/build -C Release --output-on-failure
+      - shell: pwsh
+        run: |
+          New-Item -ItemType Directory package
+          Copy-Item -Recurse vicehook/scripts package/scripts
+          Copy-Item vicehook/native/build/Release/P4sc4lAlarm.asi package/
+          Copy-Item vicehook/README.md package/INSTALL.md
+          Copy-Item vicehook/native/LICENSE-ViceHook.txt package/
+          Compress-Archive -Path package/* -DestinationPath P4sc4l-v0.7.0-Windows-x64.zip
+          gh release create v0.7.0 P4sc4l-v0.7.0-Windows-x64.zip --target e7d2d651ae399dd70846624d592fcc179740f8f9 --title "v0.7.0 - Company alarm countdown" --notes "Company-wide gameplay preview; experimental native alarm ASI. Only one Lombank branch mapped. In-game alarm behavior and real BuckMe debit are unverified. Includes Lua and Windows ASI."
+        env:
+          GH_TOKEN: ${{ github.token }}
