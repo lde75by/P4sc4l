@@ -16,3 +16,4 @@
 /.github/workflows/ @lde75by
 /.github/CODEOWNERS @lde75by
 /.gitattributes @lde75by
+/vicehook/payment_native/ @lde75by

@@ -67,7 +67,7 @@ local function phoneTest(custom,hasLogo,scenario)
         store={get=function(k,default)if k=="p4sc4l_preview_v1" then return stored or default elseif k=="p4sc4l_chat_v1" then return chatStored or default end return default end,
             set=function(k,s)if k=="p4sc4l_preview_v1" then stored=s elseif k=="p4sc4l_chat_v1" then chatStored=s else error(k) end end},
         money=function(kind)eq(kind,"checking");return bankBalance end,
-        money_add=function(kind,amount)eq(kind,"checking");bankBalance=bankBalance+amount;debits=debits+1;return true end,
+        money_add=function()error("Legacy debit must not be used") end,
         page=function()return {action=function(_,name,fn)actions[name]=fn end} end,
         joaat=function()return 123 end,log=function(message)logs[#logs+1]=message end,notify=function(message)notices[#notices+1]=message end,
         hud={clear=function()end},
@@ -162,11 +162,22 @@ local function phoneTest(custom,hasLogo,scenario)
         press("ENTER");press("ENTER");eq(debits,0);eq(stored,nil)
         events["p4sc4l:dispatch:v8:ready"](nil,true)
         events["p4sc4l:dispatch:v8:incident-ready"](nil,true)
+        events["p4sc4l:payment:v1:ready"](nil,true)
     end
     press("ENTER") -- request central dispatch
     assert(table.concat(drawn," "):find("the usual fee would apply.",1,true))
     assert(table.concat(drawn," "):find("yes, go ahead",1,true))
     press("ENTER") -- accept preview quote after returning from map
+    if scenario=="realPayment" then
+        eq(stored.phase,"available");assert(stored.paymentPending);eq(bankBalance,98765)
+        local request
+        for _,e in ipairs(emitted) do if e[1]=="p4sc4l:payment:v1:request" then assert(not request);request=e[2] end end
+        assert(request)
+        local token=assert(request:match("^(.-)|10000$"))
+        bankBalance=88765;debits=1
+        events["p4sc4l:payment:v1:result"](nil,{token=token,status="verified",before=98765,after=88765,receipt=9})
+        poll()
+    end
     eq(stored.balance,scenario=="realPayment" and 50000 or 40000)
     if scenario=="realPayment" then eq(bankBalance,88765);eq(debits,1);eq(stored.paymentMode,"real") end
     eq(stored.phase,"preparing");eq(stored.scope,"dispatch")
@@ -273,21 +284,27 @@ tests["Experimental incident dispatch, inventory, shared alarm gate and HUD hidi
 tests["Direct sighting ends active window immediately"]=function() phoneTest(false,true,"directSight") end
 tests["Validated incident can activate before stars"]=function() phoneTest(false,true,"preStars") end
 tests["Invalid incident ends timer without stale write"]=function() phoneTest(false,true,"invalid") end
-tests["Experimental BuckMe verifies exact delta and blocks uncertain duplicate"]=function()
+tests["Separate payment transport verifies receipt, rejection, timeout and reload lock"]=function()
     local Payment=require("payment")
-    local balance,writes=15001,0
-    local game={money=function()return balance end,money_add=function(_,amount)writes=writes+1;balance=balance+amount;return true end,log=function()end}
-    local p=Payment.new(game)
-    local f=new(math.min)
-    f:offer();assert(f:accept(function(amount)return p:charge(amount)end))
-    eq(balance,5001);eq(writes,1);eq(f.s.balance,c.previewBalance);eq(f.s.paymentMode,"real")
-    assert(not f:accept(function(amount)return p:charge(amount)end));eq(writes,1)
-    local x=new(math.min);x:offer()
-    balance=15001;game.money_add=function(_,amount)writes=writes+1;balance=balance+amount;return false end
-    assert(not x:accept(function(amount)return p:charge(amount)end));assert(x.s.paymentPending)
-    local y=new(math.min,x.s);assert(not y:offer());eq(writes,2)
-    local z=new(math.min);z:offer();balance=15001;game.money_add=function()return false end
-    assert(not z:accept(function(amount)return p:charge(amount)end));assert(not z.s.paymentPending);assert(z:offer())
+    local prefix="p4sc4l:payment:v1:"
+    local now,events,writes,token=0,{},0,nil
+    local p=Payment.new({on=function(k,f)events[k]=f end,ticks=function()return now end,
+        emit=function(k,v)if k==prefix.."request" then writes=writes+1;token=v:match("^(.-)|10000$") end;return true end})
+    assert(not p:charge(10000));eq(writes,0)
+    events[prefix.."ready"](nil,true)
+    local f=new(math.min);f:offer()
+    assert(not f:accept(function(amount)return p:charge(amount)end));assert(f.s.paymentPending)
+    assert(not f:offer());assert(not new(math.min,f.s):offer());eq(writes,1)
+    events[prefix.."result"](nil,{token="stale",status="verified",before=50000,after=40000,receipt=1})
+    eq(p:poll(),nil)
+    events[prefix.."result"](nil,{token=token,status="verified",before=50000,after=40000,receipt=1})
+    eq(p:poll(),"verified");eq(p:poll(),nil)
+    p:charge(10000);events[prefix.."result"](nil,{token=token,status="rejected"})
+    eq(p:poll(),"rejected")
+    p:charge(10000);events[prefix.."result"](nil,{token=token,status="verified",before=50000,after=45000,receipt=1})
+    eq(p:poll(),"uncertain");assert(not p.ready)
+    events[prefix.."ready"](nil,true);p:charge(10000);now=12001
+    eq(p:poll(),"uncertain");eq(writes,4);assert(not p.ready)
 end
 tests["Countdown mm:ss format and cached layer lifecycle"]=function()
     eq(Countdown.format(300),"05:00");eq(Countdown.format(125.1),"02:06");eq(Countdown.format(59),"00:59");eq(Countdown.format(0),"00:00")

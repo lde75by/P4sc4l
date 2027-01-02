@@ -1,26 +1,41 @@
--- Opt-in game checking-account payment. No fallback to cash, memory edits,
--- or retries after an ambiguous debit. Verify exact balance difference.
+-- Separate async payment transport. Native payment never controls dispatch.
 local M={}
 function M.new(vh)
-    local self={}
+    local self={ready=false,seq=0}
+    local prefix="p4sc4l:payment:v1:"
+    vh.on(prefix.."ready",function(_,v) self.ready=v==true end)
+    vh.on(prefix.."result",function(_,v)
+        local p=self.pending
+        if p and not p.result and type(v)=="table" and v.token==p.token then p.result=v end
+    end)
+    function self:probe() pcall(vh.emit,prefix.."hello",true) end
     function self:charge(amount)
-        if type(vh.money)~="function" or type(vh.money_add)~="function" then
-            return false,"BuckMe debit unavailable.",false
+        if not self.ready or self.pending or amount~=10000 then
+            return false,"BuckMe payment extension unavailable. No charge.",false
         end
-        local ok,before=pcall(vh.money,"checking")
-        if not ok or type(before)~="number" or before<amount+1 then
-            return false,"Insufficient or unreadable checking balance.",false
+        self.seq=self.seq+1
+        local now=vh.ticks()
+        local token=("%d-%d"):format(math.floor(now),self.seq)
+        self.pending={token=token,fee=amount,started=now}
+        -- Core has already persisted the intent. Even an ambiguous emit must
+        -- not be retried; its native callback may have received the request.
+        pcall(vh.emit,prefix.."request",token.."|"..amount)
+        return false,"Payment submitted. Waiting for BuckMe confirmation.",true
+    end
+    function self:poll()
+        local p=self.pending
+        if not p then return end
+        local v=p.result
+        local now=vh.ticks()
+        if not v and now>=p.started and now-p.started<12000 then return end
+        self.pending=nil
+        if v and v.status=="verified" and type(v.before)=="number" and type(v.after)=="number"
+            and v.before-v.after==p.fee and v.after>=1 and type(v.receipt)=="number" then
+            return "verified","BuckMe verified.",p.fee
         end
-        local writeOk,result=pcall(vh.money_add,"checking",-amount)
-        local readOk,after=pcall(vh.money,"checking")
-        vh.log("P4sc4l payment: debit result="..tostring(writeOk and result or "error").."; balance delta="..tostring(readOk and type(after)=="number" and before-after or "unknown"))
-        if writeOk and result==true and readOk and after==before-amount then
-            return true,"BuckMe verified.",false
-        end
-        if writeOk and result==false and readOk and after==before then
-            return false,"BuckMe refused the payment. No charge.",false
-        end
-        return false,"Payment uncertain. Check your balance before retrying.",true
+        if v and v.status=="rejected" then return "rejected","BuckMe refused the payment. No charge.",p.fee end
+        self.ready=false
+        return "uncertain","Payment uncertain. Check your BuckMe balance. Do not retry.",p.fee
     end
     return self
 end

@@ -1,8 +1,14 @@
 # P4sc4l — project status
 
 **Last updated:** 2027-01-02  
-**Gameplay version:** v0.8.8 (conversations, real debit default, frozen dispatch)  
+**Gameplay version:** v0.8.9 (separate multi-stack payment; frozen dispatch)  
 **Target:** Windows offline GTA VI story mode, VODKA Continued / ViceHook 0.38.1.
+
+## v0.8.9
+- User confirmed v0.8.8 alarm/dispatch behavior but real debit was refused on the multi-stack checking balance.
+- Separate payment ASI uses engine transaction plan, exact combined debit and readback. Persisted intent prevents automatic retry; preparation starts only after verified settlement. Actual in-game payment still requires verification.
+- All alarm sources, core, dispatch settings and original v0.8.8 alarm ASI preserved; frozen manifest and CI enforce the payment-only migration.
+- 24 Lua groups and portable payment-plan tests passed locally. See [payment test guide](docs/PAYMENT_089.md).
 
 ## 1. Approved design
 

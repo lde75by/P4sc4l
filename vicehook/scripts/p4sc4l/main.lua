@@ -157,6 +157,9 @@ local function acceptDispatch()
     if realPayment and not (bridge.ready and bridge.incidentReady) then
         service:decline();bridge:probe();return false,"Native service not ready. No BuckMe charged."
     end
+    if realPayment and (not payment.ready or incident.mission) then
+        service:decline();payment:probe();return false,"BuckMe service not ready for payment. No charge."
+    end
     local ok,reason=service:accept(realPayment and function(fee) return payment:charge(fee) end or nil)
     if ok then
         lastEpoch,lastReal=nil,nil;updateBadge()
@@ -211,9 +214,9 @@ thread=function(markRead)
     end
     local status,rows
     if not unlocked() then status="Contact locked."
-    elseif s.paymentPending then status="Payment unresolved. Check BuckMe."
+    elseif s.paymentPending then status=payment.pending and "Payment processing..." or "Payment unresolved. Check BuckMe."
     elseif s.phase=="available" then
-        status=config.experimentalBuckMeDebit==true and "Available - 10,000 BuckMe" or "Available - preview payment"
+        status=config.experimentalBuckMeDebit==true and "Available | Fee: 10,000 BuckMe" or "Available - preview payment"
         rows={row("Request assignment",offerDispatch)}
     elseif s.phase=="armed" then status="Assignment ready."
     elseif s.phase=="effect" then status="Assignment active."
@@ -245,6 +248,37 @@ refreshPhone=function()
         local previous=app.cursor;thread();app.cursor=math.max(1,math.min(previous,#app.rows))
     end
 end
+-- Settle only a matched receipt. Reuse the frozen Core acceptance path
+-- with an in-memory receipt callback; this callback never charges again.
+local function finishPayment(status,message,fee)
+    if not service.s.paymentPending or service.s.phase~="available" then
+        vh.log("P4sc4l payment: receipt without pending assignment; check balance")
+        return
+    end
+    local ok=false
+    if status=="verified" and fee==config.fee then
+        service.s.paymentPending=nil
+        service:offer()
+        ok=service:accept(function(amount) return amount==fee,"Receipt amount mismatch.",true end)
+        if ok then
+            lastEpoch,lastReal=nil,nil;updateBadge()
+            vh.log(string.format("P4sc4l: preparation: %.0f gameplay sec.",service.s.remaining))
+            message=dialog.accepted
+        else
+            service.s.paymentPending=true;service:save()
+            message="Payment confirmed but assignment could not start. Do not retry."
+        end
+    elseif status=="rejected" then
+        service.s.paymentPending=nil;service:save()
+    end
+    vh.log("P4sc4l payment: "..status)
+    phoneCall(function()
+        chat:append(CONTACT,"contact",message)
+        if ok then chat:accepted(CONTACT) end
+        if app.chosen then refreshPhone() end
+    end)
+    if cardOnly then statusCardPending=message end
+end
 vh.on("phone_select",function(_,event) phoneCall(app.select,event) end)
 -- The 150ms mechanical poll is unchanged; phone work follows it.
 vh.every(150,function()
@@ -261,6 +295,10 @@ vh.every(150,function()
         if spawnGuard.handle~=nil then spawnGuard:clear("inactive") end
     end
     phoneCall(app.poll,phase~="effect")
+    if payment.pending then
+        local status,message,fee=payment:poll()
+        if status then finishPayment(status,message,fee) end
+    end
 end)
 vh.on_frame(function()
     -- Only one cached draw call during active windows; otherwise no HUD work.
@@ -270,7 +308,7 @@ vh.on_frame(function()
 end)
 -- No F9 binding: VODKA Continued uses it for the performance panel.
 vh.every(1000,function()
-    if not badgeReady then badgeReady=true;updateBadge();bridge:probe() end
+    if not badgeReady then badgeReady=true;updateBadge();bridge:probe();if config.experimentalBuckMeDebit then payment:probe() end end
     local phase=service.s.phase
     -- Available/armed assignments have no running countdown. Avoid needless
     -- clock calls, save writes, and game-state inspection while waiting.
@@ -399,4 +437,4 @@ vh.on_unload(function()
     pcall(app.unload,app)
 end)
 refreshCountdown()
-vh.log("P4sc4l v0.8.8: conversations and verified BuckMe mode; dispatch engine frozen except authorized timer bounds (protocol v8).")
+vh.log("P4sc4l v0.8.9: separate multi-stack BuckMe extension; dispatch engine frozen (protocol v8).")

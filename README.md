@@ -1,10 +1,10 @@
 # P4sc4l
 
-## ViceHook v0.8.8 — conversations, real BuckMe and shorter timer
+## ViceHook v0.8.9 — separate multi-stack BuckMe payment
 
-[Install the release](vicehook/README.md) | [v0.8.8 changelog and test guide](docs/PHONE_PAYMENT_088.md)
+[Install the release](vicehook/README.md) | [Payment architecture and testing](docs/PAYMENT_089.md)
 
-The user confirmed v0.8.7 alarm and police-delay gameplay works well. The same interception, dispatch, replay and cleanup logic is frozen. New assignments use a random 90–240 gameplay-second window. Flat 10,000 actual BuckMe checking debit is enabled by default through the existing experimental, verified-delta adapter; no simulated fallback on failure. The redesigned custom phone app provides separate persistent conversation threads and removes the custom home-screen title overlay. Both the Lua folder **and** ASI must be replaced for the new timer minimum. In-game debit and new UI still require a test.
+Adds `P4sc4lPayment.asi`, a standalone native game transaction adapter inspired by Car Slots, using a build-verified engine removal plan spanning multiple checking stacks. A verified 10,000 BuckMe balance difference starts the assignment; no legacy debit or preview fallback on refusal. The actual game transaction requires in-game verification. All alarm and police-dispatch mechanics, game settings and the 90–240 second window remain frozen at v0.8.8. The release reuses the original v0.8.8 alarm ASI.
 
 ## v0.8.7 — phone-first, dispatch frozen
 

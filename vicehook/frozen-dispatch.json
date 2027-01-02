@@ -1,6 +1,6 @@
 {
   "engine_baseline": "v0.8.6",
-  "integration_baseline": "v0.8.8",
+  "integration_baseline": "v0.8.9",
   "protocol": "v8",
   "files_sha256": {
     "vicehook/scripts/p4sc4l/core.lua": "e8c3e21b67882bd0bbf3be0c2080ca068a26d6c88def8b2f746035740e264481",
@@ -10,13 +10,13 @@
     "vicehook/scripts/p4sc4l/dispatch_orders.lua": "74cbfad0cf1a80f4d90dd976710ff323fd678ba399bedce899e39a42e9bdda6a",
     "vicehook/scripts/p4sc4l/spawn_guard.lua": "f142f972a8291d5031d6605b4ac770204466ff140d7e8eb193458ed54ac62e21",
     "vicehook/scripts/p4sc4l/alarm_notice.lua": "3b70e3c7b9fba1f825f3269cd051261668d66ac79ee0329c3356edbc1bc1b7fd",
-    "vicehook/scripts/p4sc4l/payment.lua": "031e081e659a88956ad18580436ebcf4c4985f45dd3241ab3783372eea2684b3",
+    "vicehook/scripts/p4sc4l/payment.lua": "fd6e63852e19122bffa134b7e24226191180bed48fbd82be24f20f6c0eb7506b",
     "vicehook/scripts/p4sc4l/alarm_probe.lua": "312ebf23a784235423ca9939feb45e83a3a9e80f6cedb61e1c9d87163f6f5d3d",
     "vicehook/native/alarm_hook.cpp": "b25813792282e16bd396fd270901598f9eb353727c77212c50e9c03d5d4ee8ee",
     "vicehook/native/alarm_gate.hpp": "31d3f9f5bd601a2b48af802f30cca79c734c1c1a4c65c8c551dab838e23c171c",
     "vicehook/native/alarm_gate_test.cpp": "be7aeb895f8d64b742ce0d7b4db964c95da41b34c1a1099613630ddba9243599",
     "vicehook/native/CMakeLists.txt": "168f44e869f036f150f7a74cdecfafd06182a908d6bad00e59c0593fce007f54",
-    "vicehook/scripts/p4sc4l/main.lua": "1e46c209e346075c43339736e6a6070839bb275aae2d548f150a6edc72d3bb92"
+    "vicehook/scripts/p4sc4l/main.lua": "aa18cc2e39902a02917f8d81530b0a8c0c6a501d1f017f0062e2af52dcd25cdf"
   },
   "phone_only_settings": [
     "phoneMode",
@@ -50,5 +50,12 @@
     "phone_reply.lua",
     "phone_chat.lua"
   ],
-  "authorized_migration": "v0.8.7 -> v0.8.8: only minimum timer validation, new default window 90\u2013240, real payment default, phone wiring and timer boundary tests"
+  "authorized_migration": "v0.8.8 -> v0.8.9: payment transport and receipt wiring only; all gameplay settings and native alarm files unchanged.",
+  "payment_files_sha256": {
+    "vicehook/payment_native/CMakeLists.txt": "729bb7507bf0623a6a6dd299490f11e8d1aa5785369e6a3fd88584a36a6720fd",
+    "vicehook/payment_native/LICENSE-VISE.txt": "7d03172fe49e3f60466badac47b3ddf015c3b3c5bca7afbdf55921f21c030c3d",
+    "vicehook/payment_native/payment_hook.cpp": "d36b1f402149aad3de8a043ea9f912c6422abe0c5e62f5279f1c21ac6059c16a",
+    "vicehook/payment_native/payment_plan.hpp": "c007ad409e4e2da2fd0f84d324ac453b2706eb87b62d718f05b30c485b466b87",
+    "vicehook/payment_native/payment_plan_test.cpp": "8713e23dfc3308bc9a8ce2faf1dd4911a2157d7fc6d42472c27706e8a6550ef9"
+  }
 }
