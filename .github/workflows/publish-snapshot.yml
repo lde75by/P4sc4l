@@ -1,0 +1,57 @@
+name: Publish v0.8.8 snapshot
+on:
+  push:
+    branches: ['release/0.8.8']
+permissions:
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ebe436dcb8c9aca8e5892f2a33882aa092388c05
+          fetch-depth: 0
+      - run: python vicehook/tests/verify_frozen.py
+      - run: |
+          if ! command -v lua5.4 >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y lua5.4
+          fi
+          lua5.4 vicehook/tests/run.lua
+  publish:
+    needs: verify
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ebe436dcb8c9aca8e5892f2a33882aa092388c05
+          fetch-depth: 0
+      - run: python vicehook/tests/verify_frozen.py
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet run --project tests/P4sc4l.Tests/P4sc4l.Tests.csproj -c Release
+      - run: cmake -S vicehook/native -B vicehook/native/build -A x64
+      - run: cmake --build vicehook/native/build --config Release
+      - run: ctest --test-dir vicehook/native/build -C Release --output-on-failure
+      - shell: pwsh
+        run: |
+          New-Item -ItemType Directory package
+          Copy-Item -Recurse vicehook/scripts package/scripts
+          Copy-Item vicehook/native/build/Release/P4sc4lAlarm.asi package/
+          Get-FileHash package/P4sc4lAlarm.asi -Algorithm SHA256
+          Copy-Item vicehook/README.md package/INSTALL.md
+          New-Item -ItemType Directory package/native
+          Copy-Item vicehook/native/README.md package/native/
+          Copy-Item vicehook/native/LICENSE-ViceHook.txt package/
+          Copy-Item PROJECT.md package/
+          Copy-Item vicehook/frozen-dispatch.json package/
+          Copy-Item docs/PHONE_PAYMENT_088.md,docs/PHONE_FREEZE_087.md,docs/ALARM_DISPATCH_086.md package/
+          Copy-Item -Recurse vicehook/home-icon package/
+          Copy-Item vicehook/Install-HomeIcon.cmd,vicehook/Install-HomeIcon.ps1 package/
+          Compress-Archive -Path package/* -DestinationPath P4sc4l-v0.8.8-Windows-x64.zip
+          gh release create v0.8.8 P4sc4l-v0.8.8-Windows-x64.zip --target ebe436dcb8c9aca8e5892f2a33882aa092388c05 --title "v0.8.8 - Conversations, real BuckMe and shorter timer" --notes "New jobs: random 90-240 gameplay seconds. Real 10,000 BuckMe debit default through the existing experimental exact-delta adapter; no simulated fallback; multi-stack restriction remains. Persistent chat threads, separate contact registry, unread badge, removed home title layer, reduced focus polling. Dispatch engine unchanged apart from the authorized 90-second minimum validation literals; v8 protocol, rebuilt ASI required. Already-paid older durations are preserved. 24 Lua mock groups, native gate and simulator tests; new UI and actual in-game debit need testing. Replace BOTH Lua and ASI with game closed; use disposable offline save."
+          if ($LASTEXITCODE -ne 0) { throw "Release publication failed" }
+        env:
+          GH_TOKEN: ${{ github.token }}
