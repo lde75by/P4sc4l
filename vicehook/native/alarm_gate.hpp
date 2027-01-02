@@ -31,7 +31,7 @@ struct Batch { std::array<Call,32> calls{}; size_t count{}; std::string token; }
 class Gate {
 public:
     bool arm(const std::string& id, unsigned sec) {
-        if (id.empty() || sec<120 || sec>300) return false;
+        if (id.empty() || sec<90 || sec>300) return false;
         if (id==token && (armed || active || spent)) return armed || active; // no restart after a used window
         if (armed || active) return false;
         token=id; duration=sec; armed=true; spent=false; return true;

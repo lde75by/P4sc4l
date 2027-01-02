@@ -39,6 +39,8 @@ local function phoneTest(custom,hasLogo,scenario)
     c.nativeHomeIcon=scenario=="installedIcon" and "auto" or custom
     local timer,poll,frame,unload,events
     local stored,card,registered=nil,nil,false
+    local chatStored,bankBalance,debits,hidden=nil,98765,0,0
+    c.experimentalBuckMeDebit=scenario=="realPayment"
     if scenario=="uiFailure" then stored={phase="armed",balance=40000,delay=120,remaining=0,scope="dispatch"} end
     local cardSeq,cardOptions=0,nil
     local notices={}
@@ -62,9 +64,10 @@ local function phoneTest(custom,hasLogo,scenario)
     vh={
         json={decode=function(x) if x=="settings.json" then return c else return d end end},
         read_file=function(name) if name=="home-icon.installed" then return scenario=="installedIcon" and "66d55e93e992f9eb" or nil end; return name end,
-        store={get=function(k,default)if k=="p4sc4l_preview_v1" then return stored or default end return default end,
-            set=function(_,s)stored=s end},
-        money=function(kind)eq(kind,"checking");return 98765 end,
+        store={get=function(k,default)if k=="p4sc4l_preview_v1" then return stored or default elseif k=="p4sc4l_chat_v1" then return chatStored or default end return default end,
+            set=function(k,s)if k=="p4sc4l_preview_v1" then stored=s elseif k=="p4sc4l_chat_v1" then chatStored=s else error(k) end end},
+        money=function(kind)eq(kind,"checking");return bankBalance end,
+        money_add=function(kind,amount)eq(kind,"checking");bankBalance=bankBalance+amount;debits=debits+1;return true end,
         page=function()return {action=function(_,name,fn)actions[name]=fn end} end,
         joaat=function()return 123 end,log=function(message)logs[#logs+1]=message end,notify=function(message)notices[#notices+1]=message end,
         hud={clear=function()end},
@@ -72,7 +75,7 @@ local function phoneTest(custom,hasLogo,scenario)
         phone_app_badge=function(_,value)badge=value end,
         phone={selected_app=function()count("phone");return 123 end,is_open=function()count("phone");return phoneOpen end,
             state=function()count("phone");return {open=phoneOpen,focused_app=123} end,
-            show=function()count("show");return not showFails end,hide=function()end,
+            show=function()count("show");return not showFails end,hide=function()hidden=hidden+1 end,
             text=function(sender,message,options)card=message;cardOptions=options;cardSeq=cardSeq+1;return cardSeq end},
         layer_begin=function(id)if not id then layer=layer+1;id=layer end;drawn={};recorded[id]=drawn;return id end,layer_end=function()end,layer_free=function(id)assert(not freed[id], "double layer free");freed[id]=true end,
         texture=function(name) eq(name,"logo.png"); if hasLogo then return 0 end end,
@@ -133,9 +136,9 @@ local function phoneTest(custom,hasLogo,scenario)
         eq(calls.phone,baseline); eq(calls.pad,0); eq(calls.show,0)
         for i=1,10 do timer() end
         eq(calls.clock,0); eq(calls.real,0); eq(calls.gameState,gameStateBaseline)
-        phoneOpen=true; poll(); poll(); eq(calls.show,1)
+        phoneOpen=true; poll(); poll(); eq(calls.show,0)
         for i=1,600 do frame() end
-        eq(calls.phone,baseline+3); eq(calls.pad,0); eq(calls.show,1)
+        eq(calls.phone,baseline+1); eq(calls.pad,0); eq(calls.show,0)
         phoneOpen=false; poll()
     end
     local function open()
@@ -153,11 +156,19 @@ local function phoneTest(custom,hasLogo,scenario)
         showFails=false; poll(); eq(calls.show,before+2)
         poll(); eq(calls.show,before+2)
     else open() end
+    press("ENTER") -- open conversation
+    if scenario=="realPayment" then
+        -- A quote cannot debit until both live service readiness events arrive.
+        press("ENTER");press("ENTER");eq(debits,0);eq(stored,nil)
+        events["p4sc4l:dispatch:v8:ready"](nil,true)
+        events["p4sc4l:dispatch:v8:incident-ready"](nil,true)
+    end
     press("ENTER") -- request central dispatch
     assert(table.concat(drawn," "):find("the usual fee would apply.",1,true))
     assert(table.concat(drawn," "):find("yes, go ahead",1,true))
     press("ENTER") -- accept preview quote after returning from map
-    eq(stored.balance,40000)
+    eq(stored.balance,scenario=="realPayment" and 50000 or 40000)
+    if scenario=="realPayment" then eq(bankBalance,88765);eq(debits,1);eq(stored.paymentMode,"real") end
     eq(stored.phase,"preparing");eq(stored.scope,"dispatch")
     eq(stored.inbox,nil); eq(stored.cardPending,nil)
     -- First tick establishes a fresh baseline; a large game-clock jump must not
@@ -170,6 +181,7 @@ local function phoneTest(custom,hasLogo,scenario)
     eq(calls.hud,0);eq(card,nil); assert(badge) -- phone open: queue card, do not request it prematurely
     phoneOpen=false; frame(); real=real+1000; poll();timer(); eq(card,d.ready)
     assert(not stored.cardPending)
+    local history=chatStored.threads.p4sc4l.messages;eq(history[#history].text,d.ready)
     if scenario=="native" then
         local token
         for _,e in ipairs(emitted) do if e[1]=="p4sc4l:dispatch:v8:control" then token=e[2]:match("^([^|]+)|A|") or token end end
@@ -220,6 +232,7 @@ local function phoneTest(custom,hasLogo,scenario)
     end
     phoneOpen=false;local countBefore=calls.hud;frame();eq(calls.hud,countBefore)
     unload(); assert(not registered)
+    c.experimentalBuckMeDebit=nil
     if hasLogo then assert(imageCount>0) else eq(imageCount,0) end
     if scenario=="performance" then
         for id=1,layer do assert(freed[id],"unfreed layer "..id) end
@@ -248,6 +261,7 @@ tests["Raw incident cells, alternate law key, dual gates and active police detec
     eq(mod.held,42);eq(mod.heldKey,298468673);eq(svc.s.phase,"armed");eq(#writes,2);eq(writes[1][2],false);eq(writes[2][2],false)
     pursuers=1;now=700;mod:poll({free=true});eq(svc.s.phase,"cooldown");eq(#writes,4);eq(writes[3][2],true);eq(writes[4][2],true)
 end
+tests["Real BuckMe phone flow charges once and records ready"]=function() phoneTest(false,true,"realPayment") end
 tests["Native-card mode commissions jobs and acknowledges native card without home observer"]=function() phoneTest(false,true,"cardOnly") end
 tests["ViceHook mock phone screen, dispatch selection, logo and native card"]=function() phoneTest(false,true) end
 tests["Custom native home tile key"]=function() phoneTest(true,true) end
@@ -343,14 +357,41 @@ tests["Lazy phone discovery, cached badge, reusable content and no frame-rate fo
     for i=1,600 do app:poll();app:frame() end
     eq(tracking,0);eq(reads,0);eq(alloc,0)
     shown=1;open=true;app:poll();eq(tracking,1);eq(reads,0)
-    app:poll();eq(reads,1);app:poll();eq(alloc,1);eq(shows,1)
-    app:select({focused=123,item=0xE15DE0A1,home=true});app:frame();eq(alloc,2);eq(shows,2)
+    app:poll();eq(reads,1);app:poll();eq(alloc,0);eq(shows,0)
+    app:select({focused=123,item=0xE15DE0A1,home=true});app:frame();eq(alloc,1);eq(shows,1)
     local before=reads
     for i=1,100 do app:frame() end
-    eq(reads,before);eq(alloc,2);eq(shows,2)
-    keys.DOWN=true;app:frame();keys.DOWN=false;app:frame();eq(app.cursor,2);eq(alloc,2);eq(shows,2)
+    eq(reads,before);eq(alloc,1);eq(shows,1)
+    keys.DOWN=true;app:frame();keys.DOWN=false;app:frame();eq(app.cursor,2);eq(alloc,1);eq(shows,1)
     focus=456;app:poll();eq(app.chosen,false)
-    app:unload();eq(freed,2)
+    app:poll();eq(shows,1);app:unload();eq(freed,1)
+end
+tests["90–240 new assignments, legacy paid duration and reload"]=function()
+    local cfg={};for k,v in pairs(c) do cfg[k]=v end
+    cfg.minDelayRealSeconds=90;cfg.maxDelayRealSeconds=240
+    for _,rng in ipairs({math.min,math.max}) do
+        local f=Core.new(cfg,nil,function()end,rng);buy(f)
+        eq(f.s.delay,rng(90,240));f:advance(0,120)
+        local restored=Core.new(cfg,f.s,function()end,rng)
+        eq(restored:request_dispatch_delay("remote-report"),rng(90,240))
+    end
+    local old=Core.new(cfg,{phase="armed",scope="dispatch",balance=40000,remaining=0,delay=300},function()end)
+    eq(old:request_dispatch_delay("remote-report"),300)
+end
+tests["Conversation persistence, bounded history, separate contacts and ready dedup"]=function()
+    local Chat=require("phone_chat")
+    local saved,writes=nil,0
+    local io={load=function()return saved end,save=function(v)saved=v;writes=writes+1 end,timestamp=function()return "08:10" end}
+    local chat=Chat.new(io)
+    eq(writes,0)
+    chat:append("p4sc4l","player","Hello");chat:accepted("p4sc4l")
+    chat:ready("p4sc4l","Ready");local n=writes
+    chat=Chat.new(io);chat:ready("p4sc4l","Ready");eq(writes,n)
+    eq(#chat:messages("p4sc4l"),2);eq(chat:preview("p4sc4l").time,"08:10")
+    chat:append("other","contact","Separate");eq(#chat:messages("other"),1)
+    chat:accepted("p4sc4l");chat:ready("p4sc4l","Ready");eq(#chat:messages("p4sc4l"),3)
+    for i=1,100 do chat:append("p4sc4l","player",tostring(i)) end
+    eq(#chat:messages("p4sc4l"),80);eq(chat:preview("p4sc4l").text,"100")
 end
 local count=0
 for name,fn in pairs(tests) do fn(); count=count+1; print("PASS "..name) end

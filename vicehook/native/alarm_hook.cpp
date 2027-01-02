@@ -262,7 +262,7 @@ void control(const char*,const char* json,void*) {
         return;
     }
     if(f[1]!="A"||f.size()!=3)return;
-    unsigned seconds; if(!number(f[2],seconds)||seconds<120||seconds>300)return;
+    unsigned seconds; if(!number(f[2],seconds)||seconds<90||seconds>300)return;
     bool changed;{std::lock_guard<std::mutex> g(lock);changed=gate.token!=f[0]&&(gate.armed||gate.active);}
     if(changed)release("new-session");
     bool first=false,ok=false;

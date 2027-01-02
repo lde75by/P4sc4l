@@ -8,6 +8,7 @@ local AlarmNotice=require("alarm_notice")
 local PhoneReply=require("phone_reply")
 local SpawnGuard=require("spawn_guard")
 local PhoneApp=require("phone_app")
+local PhoneChat=require("phone_chat")
 local function json(name)
     local data,why=vh.json.decode(assert(vh.read_file(name),"Missing "..name))
     return assert(data,why)
@@ -64,7 +65,26 @@ local phoneApi={
     draw={rect=vh.draw.rect,text=vh.draw.text,image=vh.draw.image},
     pad=vh.pad,key_down=vh.key_down,block_input=vh.block_input,block_pad=vh.block_pad
 }
-local home,inbox
+-- Dedicated UI store: no access to the assignment store from the chat module.
+local CHAT_STORAGE="p4sc4l_chat_v1"
+local chat=PhoneChat.new({
+    load=function()return vh.store.get(CHAT_STORAGE,nil)end,
+    save=function(data)vh.store.set(CHAT_STORAGE,data)end,
+    timestamp=function()
+        -- Local wall-clock HH:MM where exposed by the Lua sandbox.
+        if os and type(os.date)=="function" then
+            local ok,value=pcall(os.date,"%H:%M")
+            if ok and type(value)=="string" then return value end
+        end
+        -- Do not call game natives merely to timestamp a message.
+        return string.format("%02d:%02d",math.floor(vh.ticks()/3600000)%24,math.floor(vh.ticks()/60000)%60)
+    end
+})
+local CONTACT="p4sc4l"
+local home,thread,refreshPhone
+local function syncReady()
+    if service.s.inbox then chat:ready(CONTACT,dialog.ready) end
+end
 app=PhoneApp.new(phoneApi,{cardOnly=cardOnly,nativeHomeIcon=config.nativeHomeIcon,realPayment=config.experimentalBuckMeDebit==true},{
     unlocked=unlocked,clockAllowed=clockAllowed,home=function()home()end,
     decline=function()service:decline()end,
@@ -86,9 +106,8 @@ local function updateBadge() phoneCall(app.setBadge,service.s.unread==true) end
 local COLORS=PhoneApp.COLORS
 local wrap=PhoneApp.wrap
 local function record(draw) return PhoneApp.record(phoneApi,draw) end
-local function ui(name,text,options) app:ui(name,text,options) end
+local function ui(name,text,options,view) app:ui(name,text,options,view) end
 local function row(label,fn) return {label=label,action=fn} end
-local function close() app:close() end
 local bridge
 local function liveChange(event)
     if event~="updated" then
@@ -97,7 +116,7 @@ local function liveChange(event)
     end
     if event=="finished" and bridge then bridge:clear();if spawnGuard then spawnGuard:clear("window finished") end end
     refreshCountdown()
-    if app.chosen and app.page=="home" then phoneCall(function()home()end) end
+    if app.chosen then phoneCall(function()refreshPhone()end) end
     vh.log("P4sc4l: live window "..event)
 end
 bridge=NativeBridge.new(vh,service,config,liveChange)
@@ -148,50 +167,82 @@ end
 local replyApi={phone={text=vh.phone.text,is_open=vh.phone.is_open},hud=vh.hud and {clear=vh.hud.clear} or nil,
     ticks=vh.ticks,log=vh.log,notify=vh.notify,layer_free=vh.layer_free,pad=vh.pad,key_down=vh.key_down,block_input=vh.block_input,block_pad=vh.block_pad}
 local reply=PhoneReply.new(replyApi,function()
-    local _,message=acceptDispatch()
+    local ok,message=acceptDispatch()
+    phoneCall(function()
+        chat:append(CONTACT,"player",dialog.replyYes)
+        chat:append(CONTACT,"contact",message)
+        if ok then chat:accepted(CONTACT) end
+    end)
     statusCardPending=message
 end,function() service:decline() end)
+-- Conversation presentation. Core owns all job, debit and dispatch decisions.
+local function viewThread(page,status,rows)
+    local messages=chat:messages(CONTACT)
+    local last=messages[#messages]
+    ui(page,status,rows,{kind="thread",name="P4sc4l",messages=messages,
+        revision=page.."|"..status.."|"..#messages.."|"..(last and last.text or "")})
+end
 local function offerDispatch()
     local q=service:offer()
-    if not q then return home() end
-    ui("quote",quoteText(q)..(config.experimentalBuckMeDebit==true and " Real debit." or " Preview only."),{
+    if not q then return thread() end
+    chat:append(CONTACT,"player","I need your services.")
+    chat:append(CONTACT,"contact",quoteText(q))
+    viewThread("quote",config.experimentalBuckMeDebit==true and "10,000 BuckMe - real debit" or "Preview payment",{
         row(dialog.replyYes,function()
-            local _,message=acceptDispatch()
-            ui("result",message,{row("Back",home)})
+            chat:append(CONTACT,"player",dialog.replyYes)
+            local ok,message=acceptDispatch()
+            chat:append(CONTACT,"contact",message)
+            if ok then chat:accepted(CONTACT) end
+            thread()
         end),
-        row(dialog.replyNo,function() service:decline(); home() end)
+        row(dialog.replyNo,function()
+            service:decline()
+            chat:append(CONTACT,"player",dialog.replyNo)
+            chat:append(CONTACT,"contact",dialog.declined or "Fine. Let me know if you change your mind.")
+            thread()
+        end)
     })
 end
-local function checking()
-    if type(vh.money)=="function" then
-        local ok,value,why=pcall(vh.money,"checking")
-        if ok and type(value)=="number" and value>=0 then return "$"..tostring(value) end
-        vh.log("P4sc4l: checking balance unavailable: "..tostring(ok and why or value))
+thread=function(markRead)
+    syncReady()
+    local s=service.s
+    if markRead and s.unread then
+        s.unread=false;service:save();updateBadge()
     end
-    return "unavailable"
-end
-inbox=function()
-    service.s.unread=false; service:save(); updateBadge()
-    ui("inbox",service.s.inbox and dialog.ready or "No messages.",{row("Back",home)})
+    local status,rows
+    if not unlocked() then status="Contact locked."
+    elseif s.paymentPending then status="Payment unresolved. Check BuckMe."
+    elseif s.phase=="available" then
+        status=config.experimentalBuckMeDebit==true and "Available - 10,000 BuckMe" or "Available - preview payment"
+        rows={row("Request assignment",offerDispatch)}
+    elseif s.phase=="armed" then status="Assignment ready."
+    elseif s.phase=="effect" then status="Assignment active."
+    elseif s.phase=="cooldown" then status="Unavailable - cooldown."
+    else status="Preparing - "..Countdown.format(s.remaining) end
+    viewThread("thread",status,rows or {})
 end
 home=function()
-    local s=service.s
-    if not unlocked() then return ui("home","Contact locked.",{row("Close",close)}) end
-    if s.phase=="available" then
-        if s.paymentPending then return ui("home","Payment unresolved. Check your BuckMe balance and reconcile before retrying.",{row("Close",close)}) end
-        local status=config.experimentalBuckMeDebit==true and ("BuckMe checking: "..checking()..". Experimental real debit enabled.") or ("Preview balance: $"..s.balance..". No real charge.")
-        ui("home",status,{
-            row("Text P4sc4l",offerDispatch),row("Inbox",inbox),row("Close",close)})
-    elseif s.phase=="armed" then
-        local native=config.nativeAlarmHook==true and bridge.armedAck
-        local info=bridge.incidentReady and "Experimental incident dispatch ready." or native and "Alarm bridge armed." or "Native bridge awaiting acknowledgement."
-        ui("home","Dispatch ready. "..info,{row("Inbox",inbox),row("Close",close)})
-    elseif s.phase=="effect" then
-        ui("home",s.nativeWindow and ("Alarm report hold: "..Countdown.format(s.remaining).." left.") or "Local spawn restriction active; police delay unverified.",{row("Inbox",inbox),row("Close",close)})
-    else
-        local message=s.phase=="cooldown" and dialog.cooldown or dialog.busy
-        if s.phase=="preparing" then message="Dispatch. "..message.." "..Countdown.format(s.remaining).." left." end
-        ui("home",message.." ("..s.phase..")",{row("Inbox",inbox),row("Close",close)})
+    syncReady()
+    local rows={}
+    for _,contact in ipairs(PhoneChat.contacts) do
+        local last=chat:preview(contact.id)
+        -- The contact registry is independent of dispatch. Other registered
+        -- contacts get read-only conversations until their own service exists.
+        local dispatch=contact.id==CONTACT and contact.service=="dispatch"
+        rows[#rows+1]={label=contact.name,avatar=contact.avatar,initials=contact.initials,
+            preview=last and last.text or (dispatch and "Request an assignment" or "No messages"),
+            time=last and last.time,unread=dispatch and service.s.unread==true,action=function()
+                if dispatch then thread(true)
+                else ui("other","Messages",{}, {kind="thread",name=contact.name,messages=chat:messages(contact.id),revision=contact.id}) end
+            end}
+    end
+    local last=chat:preview(CONTACT)
+    ui("home","Conversations",rows,{kind="list",revision=(last and last.text or "").."|"..tostring(service.s.unread)})
+end
+refreshPhone=function()
+    if app.page=="home" then home()
+    elseif app.page=="thread" then
+        local previous=app.cursor;thread();app.cursor=math.max(1,math.min(previous,#app.rows))
     end
 end
 vh.on("phone_select",function(_,event) phoneCall(app.select,event) end)
@@ -236,12 +287,12 @@ vh.every(1000,function()
             lastEpoch,lastReal=epoch,real
             local event=service:advance(dm,ds)
             if event then
-                if event=="ready" then updateBadge(); vh.log("P4sc4l: ready message queued.") end
+                if event=="ready" then updateBadge(); vh.log("P4sc4l: ready message queued.");phoneCall(function()syncReady()end) end
                 if event=="effect_finished" then incident:poll(state);bridge:clear();spawnGuard:clear("expiry") end
-                if app.chosen and app.page=="home" then phoneCall(function()home()end) end
-            elseif app.chosen and app.page=="home" and (phase=="preparing" or phase=="effect") then
-                -- Refresh the countdown at one Hz without moving the player's cursor.
-                local previous=app.cursor;phoneCall(function()home();app.cursor=math.min(previous,#app.rows)end)
+                if app.chosen then phoneCall(function()refreshPhone()end) end
+            elseif app.chosen and app.page=="thread" and (phase=="preparing" or phase=="effect") then
+                -- Refresh presentation only, retaining the selected reply/history position.
+                phoneCall(function()refreshPhone()end)
             end
             if not lastSave or real-lastSave>=10000 or real<lastSave then
                 if service.s.phase~="available" then service:save() end
@@ -348,4 +399,4 @@ vh.on_unload(function()
     pcall(app.unload,app)
 end)
 refreshCountdown()
-vh.log("P4sc4l v0.8.7: phone app restored; v0.8.6 alarm and dispatch engine frozen (protocol v8).")
+vh.log("P4sc4l v0.8.8: conversations and verified BuckMe mode; dispatch engine frozen except authorized timer bounds (protocol v8).")

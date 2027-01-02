@@ -1,8 +1,10 @@
 # P4sc4l
 
-## ViceHook v0.8.7 — site-aware alarm and dispatch
+## ViceHook v0.8.8 — conversations, real BuckMe and shorter timer
 
-[Install the release](vicehook/README.md). The native alarm gate now accepts NPC-triggered alarms only at the player's freshly sampled robbery site, verifies native alarm state, and monitors other robbery events without altering them. Valid player incidents can be detected before wanted stars, if the game exposes them early. A single Lua gameplay timer controls release; direct police sightings remain unaffected by the service. No global police or wanted-level changes. Real BuckMe is experimental, opt-in and off by default. Windows/story-mode in-game verification is still pending. See [native details](vicehook/native/README.md).
+[Install the release](vicehook/README.md) | [v0.8.8 changelog and test guide](docs/PHONE_PAYMENT_088.md)
+
+The user confirmed v0.8.7 alarm and police-delay gameplay works well. The same interception, dispatch, replay and cleanup logic is frozen. New assignments use a random 90–240 gameplay-second window. Flat 10,000 actual BuckMe checking debit is enabled by default through the existing experimental, verified-delta adapter; no simulated fallback on failure. The redesigned custom phone app provides separate persistent conversation threads and removes the custom home-screen title overlay. Both the Lua folder **and** ASI must be replaced for the new timer minimum. In-game debit and new UI still require a test.
 
 ## v0.8.7 — phone-first, dispatch frozen
 

@@ -1,15 +1,15 @@
 # P4sc4l — project status
 
-**Last updated:** 2027-01-01  
-**Gameplay version:** v0.8.3 (site-aware alarm and validated dispatch ASI)  
+**Last updated:** 2027-01-02  
+**Gameplay version:** v0.8.8 (conversations, real debit default, frozen dispatch)  
 **Target:** Windows offline GTA VI story mode, VODKA Continued / ViceHook 0.38.1.
 
 ## 1. Approved design
 
 - P4sc4l phone app; no company or location selection. Fictional central police dispatch disruption applies citywide to remote reports, not direct police sightings.
-- Flat 10,000 BuckMe fee; payment is simulated until actual debit/service validation. No duplicate assignments, refund or cancellation after acceptance.
+- Flat 10,000 BuckMe fee; real checking debit enabled by default from v0.8.8, actual in-game validation pending. No duplicate assignments, refund or cancellation after acceptance.
 - Preparation: 60–120 real gameplay seconds. Ready message: "I hacked the comms network. it should take some time until they figure it out".
-- Armed indefinitely until a qualifying dispatch attempt; then one shared random 120–300 gameplay-second window with visible MM:SS countdown. Further reports never extend it. Five-game-hour cooldown on expiry.
+- Armed indefinitely until a qualifying dispatch attempt; then one shared random 90–240 gameplay-second window with visible MM:SS countdown. Further reports never extend it. Five-game-hour cooldown on expiry.
 - Shared player state, immediate availability by default, optional future mission unlock. Existing paid preparing/armed previews migrate without another charge; previously active company windows enter cooldown.
 
 ## 2. Status / game test findings
@@ -89,3 +89,12 @@ See [research and test guide](docs/PHONE_ALARM_085.md). v7 matching Lua/ASI requ
 ## v0.8.7 — phone-first, dispatch frozen
 
 [Research, implementation and freeze policy](docs/PHONE_FREEZE_087.md). The default P4sc4l phone app is restored; ViceMenu is no longer needed. Deferred first-use discovery, limited focus polling, cached badges and reusable layers reduce UI work. The native engine and mechanics modules are locked to v0.8.6; release uses the original ASI (protocol v8). Runtime wiring and gameplay defaults are checked by the dispatch freeze CI gate. Actual in-game performance and complete dispatch interception remain unverified.
+
+
+## v0.8.8 — conversation app and authorized timer/payment tuning
+
+- Field test: v0.8.7 alarm and police delay successful; nearly five minutes felt too long. Home-screen custom title persisted over Settings and native messaging. User approved a distinct conversation-list/chat interface, 90–240 gameplay seconds and real BuckMe.
+- No changes to alarm interception, incident polling, dispatch orders, restore/replay, direct-sighting handling, countdown gate or cooldown. The previous hard-coded 120-second lower validation bound changes to 90 in core and native gate/control only. Keep 300-second legacy ceiling to honor paid v0.8.7 assignments. Rebuild and replace ASI.
+- Real 10,000 debit enabled by default with the unchanged verification adapter. Insufficient, refused and ambiguous payments reject the assignment; ambiguous debit locks further offers. ViceHook restrictions (including multiple checking stacks) can still prevent a purchase; no real-game payment claim.
+- Conversation list, threaded incoming/outgoing bubbles, timestamp and unread badge, bounded persistent history in separate store, contact registry for future services. Home-screen title overlay removed, no full focus polling while app is unselected; no game archive changes. Native phone contacts still not inserted.
+- Regression gate anchors against v0.8.7 and the v0.8.8 release lock; approved changes checked literally against prior core/native files. See [test guide](docs/PHONE_PAYMENT_088.md). No ATM feature implemented.

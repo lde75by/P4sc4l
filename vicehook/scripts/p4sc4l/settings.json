@@ -1,7 +1,7 @@
 {
   "fee": 10000,
-  "minDelayRealSeconds": 120,
-  "maxDelayRealSeconds": 300,
+  "minDelayRealSeconds": 90,
+  "maxDelayRealSeconds": 240,
   "cooldownGameMinutes": 300,
   "unlockMode": "Immediate",
   "dialogueLanguage": "en",
@@ -12,7 +12,7 @@
   "showAlarmCountdown": true,
   "maxPreparationRealSeconds": 120,
   "nativeDispatchIncident": true,
-  "experimentalBuckMeDebit": false,
+  "experimentalBuckMeDebit": true,
   "phoneMode": "app",
   "nativePursuerCheck": true,
   "nativeCopDispatch": true,

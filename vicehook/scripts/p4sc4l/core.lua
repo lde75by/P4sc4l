@@ -12,7 +12,7 @@ function M.validate(c)
         local a,b=c[pair[1]],c[pair[2]]
         assert(whole(a) and whole(b) and a>0 and b>=a,"Invalid "..pair[1])
     end
-    assert(c.minDelayRealSeconds>=120 and c.maxDelayRealSeconds<=300,"Delay must be 120–300 seconds")
+    assert(c.minDelayRealSeconds>=90 and c.maxDelayRealSeconds<=300,"Delay must be 90–300 seconds")
     assert(whole(c.minPreparationRealSeconds) and c.minPreparationRealSeconds>=60 and c.maxPreparationRealSeconds<=120,"Minimum preparation: 60 gameplay seconds")
     assert(whole(c.cooldownGameMinutes) and c.cooldownGameMinutes>=300,"Minimum cooldown: 300")
     assert(whole(c.previewBalance) and c.previewBalance>=0,"Invalid preview balance")
@@ -39,7 +39,7 @@ function M.new(c,saved,persist,rng)
     if self.s.phase=="preparing" or self.s.phase=="armed" or self.s.phase=="effect" then
         -- Carry forward paid previews without charging again. A previously active
         -- company window is ended rather than upgraded into a live citywide window.
-        assert(whole(self.s.delay) and self.s.delay>=120 and self.s.delay<=300,"Invalid saved assignment")
+        assert(whole(self.s.delay) and self.s.delay>=90 and self.s.delay<=300,"Invalid saved assignment")
         if self.s.scope~="dispatch" then
             self.s.company=nil; self.s.location=nil; self.s.scope="dispatch"
             if self.s.phase=="effect" then

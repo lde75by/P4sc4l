@@ -1,11 +1,11 @@
 # P4sc4lAlarm — experimental native extension
 
-This optional Windows x64 ASI is an experimental citywide robbery-alarm adapter, **unverified in game**, not a simulator. It targets the native alarm call observed in the user's ViceTrace.log on GTA VI build 1.0.2.1 / ViceHook 0.38.1. Normal alarm behavior remains the default if the plugin is absent, cannot attach, the location ID is zero, or the actor does not match the current player.
+This Windows x64 ASI is an experimental citywide robbery-alarm adapter, not a simulator. The user confirmed v0.8.7 gameplay; the rebuilt v0.8.8 binary awaits in-game confirmation. It targets the native alarm call observed in the user's ViceTrace.log on GTA VI build 1.0.2.1 / ViceHook 0.38.1. Normal alarm behavior remains the default if the plugin is absent, cannot attach, the location ID is zero, or the actor does not match the current player.
 
 ## Build and installation
 
 1. Download the matching P4sc4l repository ZIP and replace the Lua files under `mods/scripts/p4sc4l` (preserve the assignment store).
-2. Use `P4sc4lAlarm.asi` from the v0.8.6 engine binary included unchanged in v0.8.7. Alternatively build with Visual Studio C++ Build Tools and CMake in a Windows developer terminal:
+2. Use the matching v0.8.8 `P4sc4lAlarm.asi` included in the release. The minimum accepted duration is now 90 seconds; the old ASI rejects values below 120. Alternatively build with Visual Studio C++ Build Tools and CMake in a Windows developer terminal:
 
    ```powershell
    cmake -S vicehook/native -B vicehook/native/build -A x64
@@ -16,7 +16,7 @@ This optional Windows x64 ASI is an experimental citywide robbery-alarm adapter,
 3. With the game closed, place only `P4sc4lAlarm.asi` beside `ViceHook.dll`, not inside the Lua script folder. Confirm `nativeAlarmHook` is true in installed settings.json. Keep `showAlarmCountdown` true for the HUD. Use a disposable story-mode test save and back up your saves first.
 4. Start the game, check ViceHook.log for `P4sc4lAlarm: experimental citywide robbery alarm detour installed; general dispatch unverified.` If the robbery hook is unsupported, the separate incident route may still be available; check the incident-native availability line. Do not trace the same native concurrently, and do not reload plugins or mods during an active live window.
 5. Select **Disrupt police dispatch** and wait for confirmation. A supported player-attributed robbery alarm at any location should begin the countdown; the existing trace confirms only one native route. Check the log and observe whether normal alarm behavior resumes afterward.
-6. The incident route may delay additional police dispatch after a new wanted incident is created. Direct officer sightings should restore/pass through. Existing officers and stars remain. Check for normal behavior and crashes in a disposable save. If something is wrong, quit and remove the ASI or disable `nativeAlarmHook` and `nativeDispatchIncident`. Real BuckMe payments remain disabled.
+6. The incident route may delay additional police dispatch after a new wanted incident is created. Direct officer sightings should restore/pass through. Existing officers and stars remain. Check for normal behavior and crashes in a disposable save. If something is wrong, quit and remove the ASI or disable `nativeAlarmHook` and `nativeDispatchIncident`. Real BuckMe checking payments are enabled by default via the separate Lua adapter; test with a disposable save.
 
 ## Design
 
@@ -61,3 +61,8 @@ See [research and test guide](../../docs/PHONE_ALARM_085.md). v7 matching Lua/AS
 ## v0.8.7 — phone-first, dispatch frozen
 
 [Research, implementation and freeze policy](../../docs/PHONE_FREEZE_087.md). The default P4sc4l phone app is restored; ViceMenu is no longer needed. Deferred first-use discovery, limited focus polling, cached badges and reusable layers reduce UI work. The native engine and mechanics modules are locked to v0.8.6; release uses the original ASI (protocol v8). Runtime wiring and gameplay defaults are checked by the dispatch freeze CI gate. Actual in-game performance and complete dispatch interception remain unverified.
+
+
+## v0.8.8 — approved timer-only rebuild
+
+The v0.8.7 alarm and dispatch behavior remains frozen. Only the numeric lower bound (120 to 90 seconds) differs in alarm_hook.cpp and alarm_gate.hpp. New assignments are restricted by shipped configuration to 90–240 seconds; the native ceiling of 300 seconds remains only for compatibility with legacy paid assignments. Protocol v8 unchanged. The native test checks the new lower bound, upper rejection and legacy compatibility. The binary must be replaced because the old ASI would reject 90–119 seconds.

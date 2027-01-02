@@ -2,6 +2,14 @@
 #include <cassert>
 #include <iostream>
 int main() {
+    p4::Gate bounds;
+    assert(!bounds.arm("too-short",89));
+    assert(!bounds.arm("too-long",301));
+    assert(bounds.arm("minimum",90));
+    assert(bounds.release().count==0);
+    assert(bounds.arm("maximum-new",240));
+    assert(bounds.release().count==0);
+    assert(bounds.arm("legacy",300));
     p4::Gate g;
     assert(g.arm("job1",180));
     assert(!g.hold({0,7,9},7,9));

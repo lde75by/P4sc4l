@@ -1,6 +1,6 @@
 -- Phone presentation only. The runtime injects a narrow UI API and callbacks.
 -- No gameplay natives, bridge events, assignment records or state writes here.
-local _ENV={type=type,pcall=pcall,tostring=tostring,ipairs=ipairs,math=math}
+local _ENV={type=type,pcall=pcall,tostring=tostring,ipairs=ipairs,math=math,table=table}
 local M={}
 M.COLORS={bg=0x141C25FF,header=0x1C3340FF,accent=0x58CFACFF,text=0xF5F7FAFF,muted=0xA6B8C6FF,row=0x22313FFF,selected=0x345E59FF}
 local COLORS=M.COLORS
@@ -66,52 +66,87 @@ function M.new(api,options,actions)
     function self:hide()
         if self.visible then api.phone.hide();self.visible=nil end
     end
-    function self:ui(name,text,rows)
-        self.page,self.body,self.rows,self.cursor,self.dirty=name,text,rows,1,true
+    function self:ui(name,text,rows,view)
+        local unchanged=self.page==name and self.body==text and self.view and view
+            and self.view.kind==view.kind and self.view.revision==view.revision
+        if unchanged then return end
+        if self.page~=name then self.historyOffset=0 end
+        self.page,self.body,self.rows,self.cursor,self.dirty,self.view=name,text,rows,1,true,view
+        self.optionsCount=#rows
+        if view and view.kind=="thread" and #view.messages>0 then
+            -- Paging uses the same controller navigation as dialogue replies.
+            self.rows[#self.rows+1]={label="Older messages",action=function()
+                self.historyOffset=math.min(#view.messages-1,(self.historyOffset or 0)+1);self.dirty=true
+            end}
+            self.rows[#self.rows+1]={label="Newer messages",action=function()
+                self.historyOffset=math.max(0,(self.historyOffset or 0)-1);self.dirty=true
+            end}
+        end
     end
+    local function text(value,x,y,size,color,align) api.draw.text(value,x,y,size,color,align) end
     function self:render()
         local image=logo()
-        -- Re-record a single owned content layer rather than creating and
-        -- destroying it for every cursor change or timer refresh.
         local layer=api.layer_begin(self.contentLayer)
         if not layer then return end
         self.contentLayer=layer
+        local view=self.view or {}
         api.draw.rect(0,0,1,1,COLORS.bg)
-        api.draw.rect(0,0,1,0.15,COLORS.header)
-        if image~=nil then api.draw.image(image,0.055,0.025,0.20,0.10) end
-        api.draw.text("P4sc4l",image~=nil and 0.29 or 0.07,0.047,0.055,COLORS.text)
-        api.draw.text(options.realPayment and "LIVE PAY" or "PREVIEW",0.92,0.105,0.023,COLORS.accent,2)
-        local y=0.185
-        for _,line in ipairs(M.wrap(self.body,32)) do
-            if y>0.55 then break end
-            api.draw.text(line,0.075,y,0.029,COLORS.text);y=y+0.043
-        end
-        y=math.max(y+0.025,0.37)
-        for i,row in ipairs(self.rows) do
-            local lines=M.wrap(row.label,31)
-            local height=math.max(0.082,0.039*#lines+0.032)
-            api.draw.rect(0.055,y,0.89,height,i==self.cursor and COLORS.selected or COLORS.row)
-            for j,text in ipairs(lines) do
-                api.draw.text(text,0.09,y+0.016+(j-1)*0.039,0.029,i==self.cursor and COLORS.accent or COLORS.text)
+        api.draw.rect(0,0,1,0.12,COLORS.header)
+        if image~=nil then api.draw.image(image,0.055,0.022,0.16,0.08) end
+        text(view.kind=="thread" and (view.name or "P4sc4l") or "P4sc4l",image~=nil and 0.25 or 0.07,0.035,0.048,COLORS.text)
+        if view.kind=="list" then
+            text("Conversations",0.07,0.15,0.032,COLORS.muted)
+            local y=0.22
+            for i=math.max(1,self.cursor-3),#self.rows do
+                local row=self.rows[i]
+                local active=i==self.cursor
+                api.draw.rect(0.055,y,0.89,0.125,active and COLORS.selected or COLORS.row)
+                if image~=nil and row.avatar=="logo.png" then api.draw.image(image,0.075,y+0.026,0.16,0.08)
+                else text(row.initials or "",0.12,y+0.04,0.035,COLORS.accent) end
+                text(row.label,0.27,y+0.018,0.035,COLORS.text)
+                local preview=row.preview or ""
+                if #preview>31 then preview=preview:sub(1,28).."..." end
+                text(preview,0.27,y+0.066,0.024,COLORS.muted)
+                if row.unread then api.draw.rect(0.90,y+0.02,0.025,0.025,COLORS.accent) end
+                if row.time then text(row.time,0.88,y+0.022,0.018,COLORS.muted,2) end
+                y=y+0.145
+                if y>0.83 then break end
             end
-            y=y+height+0.013
+        else
+            text(self.body,0.07,0.145,0.024,COLORS.muted)
+            local messages=view.messages or {}
+            local last=math.max(0,#messages-(self.historyOffset or 0))
+            local bottom=0.625
+            -- Draw recent messages bottom-up; the history can be paged without
+            -- allocating further render layers or scanning the game UI.
+            for i=last,1,-1 do
+                local m=messages[i]
+                local lines=M.wrap(m.text,32)
+                local h=0.037*#lines+0.038
+                local y=bottom-h
+                if y<0.20 then break end
+                local outgoing=m.from=="player";local x=outgoing and 0.19 or 0.055
+                api.draw.rect(x,y,0.755,h,outgoing and COLORS.selected or COLORS.row)
+                for j,line in ipairs(lines) do text(line,x+0.025,y+0.011+(j-1)*0.037,0.027,COLORS.text) end
+                text(m.time or "",x+0.725,bottom-0.025,0.018,COLORS.muted,2)
+                bottom=y-0.014
+            end
+            if last==0 then text("No messages yet.",0.07,0.27,0.03,COLORS.muted) end
+            local y=0.65
+            for i,row in ipairs(self.rows) do
+                local lines=M.wrap(row.label,39);local h=math.max(0.047,0.027*#lines+0.012)
+                api.draw.rect(0.055,y,0.89,h,i==self.cursor and COLORS.selected or COLORS.row)
+                for j,line in ipairs(lines) do text(line,0.075,y+0.006+(j-1)*0.027,0.025,i==self.cursor and COLORS.accent or COLORS.text) end
+                y=y+h+0.007
+                if y>0.925 then break end
+            end
         end
-        api.draw.text("UP/DOWN  ENTER  BACK",0.5,0.95,0.022,COLORS.muted,1)
+        text("UP/DOWN  ENTER  BACK",0.5,0.96,0.022,COLORS.muted,1)
         api.layer_end();self.dirty=false
         if self.chosen then self:show(layer) end
     end
-    function self:prepareTitle()
-        if self.titleLayer then return end
-        local image=logo()
-        self.titleLayer=M.record(api,function()
-            api.draw.rect(0.20,0.84,0.60,0.07,0x151A23F0)
-            if image~=nil then api.draw.image(image,0.24,0.845,0.10,0.05) end
-            api.draw.text("P4sc4l",image~=nil and 0.55 or 0.5,0.855,0.027,0xFFFFFFFF,1)
-        end)
-        api.log("P4sc4l: phone screen registered; home icon="..(custom and "custom (archive required)" or "default"))
-    end
     function self:close()
-        self.chosen=false;self:hide();actions.decline();self.page="home"
+        self.chosen=false;self:hide();actions.decline();self.page="home";self.view=nil;self.historyOffset=0
         self.padWas={};self.waitRelease=false
     end
     function self:select(event)
@@ -148,6 +183,8 @@ function M.new(api,options,actions)
             timed("phone observer (first use)",api.phone.state)
             self.observerReady=true;return
         end
+        -- No overlay exists when another app or the home grid is active.
+        if not self.chosen then return end
         if not api.phone.is_open() then
             if self.chosen then self:close() else self:hide() end
             return
@@ -161,7 +198,8 @@ function M.new(api,options,actions)
         if self.chosen then
             if self.contentLayer and not self.dirty then self:show(self.contentLayer) end
         else
-            self:prepareTitle();self:show(self.titleLayer)
+            -- Never paint a custom home-screen title over native apps.
+            self:hide()
         end
     end
     function self:frame()
@@ -176,8 +214,8 @@ function M.new(api,options,actions)
         api.block_pad("up","down","a","b")
         if self.waitRelease then
             if not input.accept and not input.back then self.waitRelease=false end
-        elseif input.up and not self.padWas.up then self.cursor=(self.cursor-2)%#self.rows+1;self.dirty=true
-        elseif input.down and not self.padWas.down then self.cursor=self.cursor%#self.rows+1;self.dirty=true
+        elseif input.up and not self.padWas.up and #self.rows>0 then self.cursor=(self.cursor-2)%#self.rows+1;self.dirty=true
+        elseif input.down and not self.padWas.down and #self.rows>0 then self.cursor=self.cursor%#self.rows+1;self.dirty=true
         elseif input.back and not self.padWas.back then
             if self.page=="home" then self:close() else actions.decline();actions.home() end
         elseif input.accept and not self.padWas.accept then
@@ -189,7 +227,6 @@ function M.new(api,options,actions)
     function self:unload()
         self:hide()
         if self.contentLayer then api.layer_free(self.contentLayer);self.contentLayer=nil end
-        if self.titleLayer then api.layer_free(self.titleLayer);self.titleLayer=nil end
         if self.attached then api.phone_app_remove(APP);self.attached=false end
         self.chosen=false
     end
