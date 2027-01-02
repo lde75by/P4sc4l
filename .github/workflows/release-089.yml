@@ -1,0 +1,56 @@
+name: Publish v0.8.9
+on:
+  push:
+    branches: [release/0.8.9]
+permissions:
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a6643c59b170c952b5643ed7b8fb57250fa06659
+          fetch-depth: 0
+      - run: python vicehook/tests/verify_frozen.py
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y lua5.4
+          lua5.4 vicehook/tests/run.lua
+  publish:
+    needs: verify
+    runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a6643c59b170c952b5643ed7b8fb57250fa06659
+      - run: cmake -S vicehook/payment_native -B vicehook/payment_native/build -A x64
+      - run: cmake --build vicehook/payment_native/build --config Release
+      - run: ctest --test-dir vicehook/payment_native/build -C Release --output-on-failure
+      - name: Package verified original alarm and new payment ASI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path package,baseline | Out-Null
+          gh release download v0.8.8 --repo lde75by/P4sc4l --pattern P4sc4l-v0.8.8-Windows-x64.zip --dir baseline
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline download failed' }
+          Expand-Archive baseline/P4sc4l-v0.8.8-Windows-x64.zip -DestinationPath baseline/extracted
+          $alarm = @(Get-ChildItem baseline/extracted -Recurse -Filter P4sc4lAlarm.asi)
+          if ($alarm.Count -ne 1) { throw 'Expected one original alarm binary' }
+          Copy-Item $alarm[0].FullName package/P4sc4lAlarm.asi
+          $original = (Get-FileHash $alarm[0].FullName -Algorithm SHA256).Hash
+          $packed = (Get-FileHash package/P4sc4lAlarm.asi -Algorithm SHA256).Hash
+          if ($original -ne $packed) { throw 'Alarm binary differs' }
+          Write-Host "v0.8.8 alarm SHA256 unchanged: $packed"
+          Copy-Item vicehook/payment_native/build/Release/P4sc4lPayment.asi package/
+          Copy-Item -Recurse vicehook/scripts package/scripts
+          Copy-Item vicehook/README.md package/INSTALL.md
+          Copy-Item docs/PAYMENT_089.md,docs/PHONE_PAYMENT_088.md,docs/PHONE_FREEZE_087.md,docs/ALARM_DISPATCH_086.md package/
+          Copy-Item vicehook/frozen-dispatch.json,vicehook/payment_native/LICENSE-VISE.txt,vicehook/native/LICENSE-ViceHook.txt,PROJECT.md package/
+          Copy-Item -Recurse vicehook/home-icon package/
+          Copy-Item vicehook/Install-HomeIcon.cmd,vicehook/Install-HomeIcon.ps1 package/
+          Compress-Archive -Path package/* -DestinationPath P4sc4l-v0.8.9-Windows-x64.zip
+          gh release create v0.8.9 P4sc4l-v0.8.9-Windows-x64.zip --repo lde75by/P4sc4l --target a6643c59b170c952b5643ed7b8fb57250fa06659 --title "P4sc4l v0.8.9 - multi-stack BuckMe payment" --notes "New standalone Payment ASI, verified settlement before assignment, unchanged v0.8.8 alarm binary and dispatch mechanics. Experimental in-game debit; test on a disposable save."
+          if ($LASTEXITCODE -ne 0) { throw 'Release creation failed' }
